@@ -2104,6 +2104,16 @@ canvas {
         <div class="brand-title">台股 AI</div>
         <div class="brand-sub">主力判讀台 · STOCK RADAR</div>
       </div>
+            <div class="watchlist-box" style="margin-bottom:10px;">
+          <div class="watchlist-input-row" style="position:relative;">
+            <span class="wl-label">自選</span>
+            <input type="text" id="ai-wl-input" placeholder="代號或中文" autocomplete="off" />
+            <button id="ai-wl-add-btn" title="加入自選股">+</button>
+            <button id="ai-wl-refresh-btn" title="重整自選">↻</button>
+            <div class="ai-suggest-box hidden" id="ai-wl-suggest-box" style="width:210px;left:0;top:calc(100% + 4px);"></div>
+          </div>
+          <div class="watchlist-chips" id="ai-watchlist-chips"></div>
+        </div>
       <nav class="nav-list" id="ai-nav-list">
         <button class="nav-item active" data-tab="overview"><span class="nav-icon">⊞</span><span class="nav-label">總覽</span><span class="nav-tag">技術面</span></button>
         <button class="nav-item" data-tab="momentum"><span class="nav-icon">◎</span><span class="nav-label">主力動能</span><span class="nav-tag">技術面</span></button>
@@ -2128,15 +2138,7 @@ canvas {
         <button class="nav-item" data-tab="report"><span class="nav-icon">☰</span><span class="nav-label">任務報告</span><span class="nav-tag">報告</span></button>
       </nav>
       <div class="sidebar-footer">
-        <div class="watchlist-box">
-          <div class="watchlist-input-row">
-            <span class="wl-label">自選股</span>
-            <input type="text" id="ai-wl-input" placeholder="代號" maxlength="6" />
-            <button id="ai-wl-add-btn" title="加入自選股">+</button>
-            <button id="ai-wl-refresh-btn" title="重整自選">↻</button>
-          </div>
-          <div class="watchlist-chips" id="ai-watchlist-chips"></div>
-        </div>
+        
         <button class="side-action-btn" id="ai-btn-cycle-theme">🎨 切換配色</button>
         <button class="side-action-btn" id="ai-btn-api-modal">⚙ API 設定</button>
       </div>
@@ -5808,9 +5810,18 @@ window.StockEngine = (() => {
     const stdRet = Math.sqrt(rets.reduce((a, b) => a + Math.pow(b - meanRet, 2), 0) / rets.length) || 0.018;
     const annualDrift = +(meanRet * 252 * 100).toFixed(1);
 
-    const bullProb = Math.min(78, Math.max(22, Math.round(50 + (meanRet / stdRet) * 120)));
-    const flatProb = Math.min(35, Math.max(10, Math.round(25 - Math.abs(bullProb - 50) * 0.3)));
-    const bearProb = Math.max(10, 100 - bullProb - flatProb);
+    // 真實常態分佈 CDF (10 日累積漂移 vs 波動度)
+    const normCDF = (z) => {
+      const t = 1 / (1 + 0.2316419 * Math.abs(z));
+      const d = 0.3989423 * Math.exp(-z * z / 2);
+      const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+      return z > 0 ? 1 - p : p;
+    };
+    const zDrift = (meanRet / stdRet) * Math.sqrt(10);
+    const band = 0.28; // 震盪帶門檻 (±0.28 倍 10日標準差)
+    const bullProb = Math.round((1 - normCDF(band - zDrift)) * 100);
+    const bearProb = Math.round(normCDF(-band - zDrift) * 100);
+    const flatProb = Math.max(5, 100 - bullProb - bearProb);
 
     // 20日紅K量/黑K量
     let bullVol = 0, bearVol = 0;
@@ -7279,8 +7290,19 @@ window.LiveTaiwanStock = (() => {
     a.click();
   };
 
+  
+  async function resolveSymbol(raw) {
+    const q = (raw || "").trim();
+    if (!q) return "2330";
+    if (/^[0-9]{4,6}$/.test(q)) return q;
+    await LiveTaiwanStock.loadAllTaiwanStocks(state.token);
+    const hits = LiveTaiwanStock.searchStocks(q);
+    return hits.length ? hits[0].stock_id : q;
+  }
+
   async function loadStock(sym, force = false) {
-    state.symbol = sym.trim() || "2330";
+    sym = await resolveSymbol(sym);
+    state.symbol = (sym || "2330").trim();
     $("ai-symbol-input").value = state.symbol;
     $("ai-header-stock-name").textContent = "載入中...";
     try {
@@ -7329,12 +7351,16 @@ window.LiveTaiwanStock = (() => {
 
   function renderWatchlist() {
     const box = $("ai-watchlist-chips");
-    box.innerHTML = state.watchlist.map(s => `
-      <span class="wl-chip" data-sym="${s}">
-        <span>${s}</span>
-        <span class="wl-del" data-del="${s}">✕</span>
-      </span>
-    `).join("");
+    box.innerHTML = state.watchlist.map(s => {
+      const info = LiveTaiwanStock.getStockInfo(s);
+      const label = info && info.stock_name && !info.stock_name.startsWith("台股 ") ? `${s} ${info.stock_name}` : s;
+      return `
+        <span class="wl-chip" data-sym="${s}">
+          <span>${label}</span>
+          <span class="wl-del" data-del="${s}">✕</span>
+        </span>
+      `;
+    }).join("");
 
     box.querySelectorAll(".wl-chip").forEach(el => {
       el.addEventListener("click", e => {
@@ -7436,7 +7462,7 @@ window.LiveTaiwanStock = (() => {
           ${cardHead("06", "累積型 AI 預測路徑圖", "常態模型", "cv-forecast")}
           <div class="canvas-wrap"><canvas id="cv-forecast"></canvas></div>
           <div class="card-foot">
-            常態模型方向估計：<b class="${a.forecast.bullProb >= 50 ? "c-up" : "c-down"}">${a.forecast.bullProb >= 50 ? "偏多" : "偏空"} ${Math.max(a.forecast.bullProb, a.forecast.bearProb)}%</b> · 年化漂移：${a.forecast.annualDrift}%
+            常態模型方向估計：<b class="${a.forecast.bullProb >= 50 ? "c-up" : "c-down"}">${a.forecast.bullProb >= a.forecast.bearProb ? "偏多" : "偏空"} ${Math.max(a.forecast.bullProb, a.forecast.bearProb)}%</b> · 年化漂移：${a.forecast.annualDrift}%
           </div>
         </div>
 
@@ -7606,7 +7632,7 @@ window.LiveTaiwanStock = (() => {
           <div style="display:flex;align-items:center;gap:14px;margin:18px 0;">
             <span style="color:var(--text-secondary);font-size:14px;">主力語意：</span>
             <span style="font-size:28px;font-weight:900;color:var(--up);">${a.mainBehavior}</span>
-            <span class="pill-btn" style="margin-left:auto;">法人動作</span>
+            <button class="pill-btn primary" style="margin-left:auto;" onclick="window.__goTab('chip_risk')">查看法人與資券明細 →</button>
           </div>
           <div class="card-foot" style="font-size:12px;line-height:1.7;background:var(--card-bg-alt);padding:12px;border-radius:12px;border:1px solid var(--card-border);">
             AI 結論：經 5 日主力行為綜合研判（法人近 5 日合計 ${a.inst5.toLocaleString()} 張、收盤相對 20 日 VWAP ${(((a.last.close - a.vwap) / a.vwap) * 100).toFixed(1)}%、RSI ${a.lastRsi}），顯示目前處於「<b>${a.mainBehavior}</b>」格局，建議搭配停損與資金控管操作。
@@ -7838,8 +7864,8 @@ window.LiveTaiwanStock = (() => {
       </div>
     `;
 
-    $("cmp-run-btn").onclick = () => {
-      state.compareSymbol = $("cmp-input").value.trim() || "2471";
+    $("cmp-run-btn").onclick = async () => {
+      state.compareSymbol = await resolveSymbol($("cmp-input").value || "2471");
       renderCompare(el);
     };
     el.querySelectorAll("[data-cdays]").forEach(b => b.onclick = () => {
@@ -7933,6 +7959,7 @@ window.LiveTaiwanStock = (() => {
   }
 
   window.__goStock = sym => { state.tab = "overview"; activateNav("overview"); loadStock(sym); };
+  window.__goTab = tab => { state.tab = tab; activateNav(tab); renderTab(); };
 
   // 6. 產業比較
   async function renderIndustryCompare(el) {
@@ -8299,35 +8326,30 @@ window.LiveTaiwanStock = (() => {
   };
 
   // 13. 持倉警示
-  function renderAlerts(el) {
+  async function renderAlerts(el) {
     el.innerHTML = `
       <div class="card">
-        ${cardHead("43", "持倉警示與損益監控", "本機儲存", "")}
+        ${cardHead("43", "持倉警示與即時損益監控", "即時連動現價計算損益與停損/目標價觸及狀態", "")}
         <div class="toolbar-row">
-          <input id="al-sym" class="filter-input" placeholder="代號" value="${state.symbol}" />
-          <input id="al-cost" class="filter-input" placeholder="成本價" />
+          <input id="al-sym" class="filter-input" style="width:105px;" placeholder="代號或中文" value="${state.symbol}" />
+          <input id="al-cost" class="filter-input" placeholder="成本價" value="${state.analysis.last.close}" />
           <input id="al-qty" class="filter-input" placeholder="張數" value="1" />
-          <input id="al-stop" class="filter-input" placeholder="停損價" />
-          <input id="al-target" class="filter-input" placeholder="目標價" />
+          <input id="al-stop" class="filter-input" placeholder="停損價" value="${(state.analysis.last.close * 0.92).toFixed(1)}" />
+          <input id="al-target" class="filter-input" placeholder="目標價" value="${(state.analysis.last.close * 1.15).toFixed(1)}" />
           <button class="pill-btn primary" id="al-add-btn">新增持倉</button>
         </div>
-        <table class="data-table">
-          <thead><tr><th>代號</th><th>成本</th><th>張數</th><th>停損價</th><th>目標價</th><th>操作</th></tr></thead>
-          <tbody>
-            ${state.alerts.map((a, idx) => `
-              <tr>
-                <td><b>${a.symbol}</b></td><td>${a.cost}</td><td>${a.qty}</td>
-                <td class="c-down">${a.stop}</td><td class="c-up">${a.target}</td>
-                <td><button class="mini-action-btn" onclick="window.__delAlert(${idx})">移除</button></td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead><tr><th>代號名稱</th><th>現價</th><th>成本</th><th>張數</th><th>未實現損益</th><th>報酬率</th><th>停損價</th><th>目標價</th><th>狀態警示</th><th>操作</th></tr></thead>
+            <tbody id="al-tbody"><tr><td colspan="10" style="text-align:center;">正在計算即時持倉損益...</td></tr></tbody>
+          </table>
+        </div>
       </div>
     `;
-    $("al-add-btn").onclick = () => {
+    $("al-add-btn").onclick = async () => {
+      const sym = await resolveSymbol($("al-sym").value || state.symbol);
       state.alerts.push({
-        symbol: $("al-sym").value.trim() || state.symbol,
+        symbol: sym,
         cost: parseFloat($("al-cost").value) || state.analysis.last.close,
         qty: parseFloat($("al-qty").value) || 1,
         stop: parseFloat($("al-stop").value) || +(state.analysis.last.close * 0.92).toFixed(1),
@@ -8336,6 +8358,33 @@ window.LiveTaiwanStock = (() => {
       localStorage.setItem("radar_alerts", JSON.stringify(state.alerts));
       renderAlerts(el);
     };
+
+    const fetched = await Promise.allSettled(state.alerts.map(a => LiveTaiwanStock.fetchFullStockData(a.symbol, state.token)));
+    $("al-tbody").innerHTML = state.alerts.map((a, idx) => {
+      const res = fetched[idx];
+      const sd = res && res.status === "fulfilled" ? res.value : null;
+      const cur = sd ? sd.prices[sd.prices.length - 1].close : a.cost;
+      const name = sd ? sd.name : "";
+      const pnl = Math.round((cur - a.cost) * a.qty * 1000);
+      const retPct = a.cost ? (((cur - a.cost) / a.cost) * 100).toFixed(2) : "0.00";
+      let statusHtml = '<span class="c-info">● 持有監控中</span>';
+      if (cur <= a.stop) statusHtml = '<span class="c-down">⚠ 觸及停損</span>';
+      else if (cur >= a.target) statusHtml = '<span class="c-up">🎯 達成目標價</span>';
+      return `
+        <tr>
+          <td><b style="cursor:pointer;" onclick="window.__goStock('${a.symbol}')">${a.symbol} ${name}</b></td>
+          <td><b>${cur}</b></td>
+          <td>${a.cost}</td>
+          <td>${a.qty}</td>
+          <td class="${pnl >= 0 ? "c-up" : "c-down"}">${pnl >= 0 ? "+" : ""}${pnl.toLocaleString()}</td>
+          <td class="${pnl >= 0 ? "c-up" : "c-down"}">${pnl >= 0 ? "+" : ""}${retPct}%</td>
+          <td class="c-down">${a.stop}</td>
+          <td class="c-up">${a.target}</td>
+          <td>${statusHtml}</td>
+          <td><button class="mini-action-btn" onclick="window.__delAlert(${idx})">移除</button></td>
+        </tr>
+      `;
+    }).join("");
   }
   window.__delAlert = idx => {
     state.alerts.splice(idx, 1);
@@ -8345,33 +8394,93 @@ window.LiveTaiwanStock = (() => {
 
   // 14. 策略回測
   function renderBacktest(el) {
-    const d = state.data, prices = d.prices, closes = prices.map(p => p.close);
-    const ma5 = StockEngine.sma(closes, 5), ma20 = StockEngine.sma(closes, 20);
-    let trades = 0, wins = 0, equity = 100, inPos = false, entry = 0;
-    for (let i = 20; i < prices.length; i++) {
-      if (!inPos && ma5[i] > ma20[i] && ma5[i - 1] <= ma20[i - 1]) {
-        inPos = true; entry = closes[i];
-      } else if (inPos && (ma5[i] < ma20[i] || i === prices.length - 1)) {
-        const ret = (closes[i] - entry) / entry;
-        equity *= (1 + ret);
-        trades++;
-        if (ret > 0) wins++;
-        inPos = false;
-      }
-    }
-    const totRet = +(equity - 100).toFixed(2);
-    const winRate = trades ? Math.round((wins / trades) * 100) : 0;
-
+    const d = state.data;
     el.innerHTML = `
       <div class="card">
-        ${cardHead("44", "策略回測引擎", "MA5 × MA20 黃金交叉策略 · 260 日回測", "")}
-        <div class="grid-3col" style="margin-top:8px;">
-          <div class="kpi-card"><div class="kpi-label">累計報酬率</div><div class="kpi-val ${totRet >= 0 ? "c-up" : "c-down"}">${totRet >= 0 ? "+" : ""}${totRet}%</div></div>
-          <div class="kpi-card"><div class="kpi-label">交易次數</div><div class="kpi-val">${trades} 次</div></div>
-          <div class="kpi-card"><div class="kpi-label">勝率</div><div class="kpi-val c-info">${winRate}%</div></div>
+        ${cardHead("44", "多策略歷史回測引擎", `${d.symbol} ${d.name} · 依真實歷史K線逐日模擬進出`, "")}
+        <div class="toolbar-row">
+          <span class="seg-label">選擇策略</span>
+          <select id="bt-strat" class="filter-select">
+            <option value="ma">MA5 × MA20 黃金交叉</option>
+            <option value="kd">KD(9) 低檔黃金交叉 (K<40)</option>
+            <option value="bb">布林下軌支撐反彈</option>
+            <option value="rsi">RSI(14) 超賣反彈 (<35)</option>
+          </select>
+          <span class="seg-label">回測區間</span>
+          <select id="bt-days" class="filter-select">
+            <option value="60">近 60 日</option>
+            <option value="120">近 120 日</option>
+            <option value="260" selected>近 260 日</option>
+          </select>
+          <button class="pill-btn primary" id="bt-run">執行回測</button>
         </div>
+        <div id="bt-result"></div>
       </div>
     `;
+
+    const exec = () => {
+      const strat = $("bt-strat").value;
+      const days = parseInt($("bt-days").value, 10);
+      const prices = d.prices.slice(-days);
+      const closes = prices.map(p => p.close);
+      const ma5 = StockEngine.sma(closes, 5), ma20 = StockEngine.sma(closes, 20);
+      const bb = StockEngine.bollinger(closes, 20, 2);
+      const kd = StockEngine.kd(prices);
+      const rsi = StockEngine.rsi(closes, 14);
+
+      let trades = [], equity = 100, peak = 100, maxDD = 0, inPos = false, entry = 0, entryDate = "";
+      for (let i = 20; i < prices.length; i++) {
+        let buySig = false, sellSig = false;
+        if (strat === "ma") {
+          buySig = ma5[i] > ma20[i] && ma5[i - 1] <= ma20[i - 1];
+          sellSig = ma5[i] < ma20[i];
+        } else if (strat === "kd") {
+          buySig = kd.k[i] > kd.d[i] && kd.k[i - 1] <= kd.d[i - 1] && kd.k[i] < 45;
+          sellSig = kd.k[i] < kd.d[i] && kd.k[i] > 70;
+        } else if (strat === "bb") {
+          buySig = bb.lower[i] && closes[i] <= bb.lower[i];
+          sellSig = bb.upper[i] && closes[i] >= bb.upper[i];
+        } else {
+          buySig = rsi[i] < 35;
+          sellSig = rsi[i] > 68;
+        }
+
+        if (!inPos && buySig) {
+          inPos = true; entry = closes[i]; entryDate = prices[i].date;
+        } else if (inPos && (sellSig || i === prices.length - 1)) {
+          const ret = (closes[i] - entry) / entry;
+          equity *= (1 + ret);
+          if (equity > peak) peak = equity;
+          maxDD = Math.min(maxDD, ((equity - peak) / peak) * 100);
+          trades.push({ entryDate, exitDate: prices[i].date, entry, exit: closes[i], ret: +(ret * 100).toFixed(2) });
+          inPos = false;
+        }
+      }
+      const totRet = +(equity - 100).toFixed(2);
+      const wins = trades.filter(t => t.ret > 0).length;
+      const winRate = trades.length ? Math.round((wins / trades.length) * 100) : 0;
+
+      $("bt-result").innerHTML = `
+        <div class="grid-3col" style="margin:10px 0;">
+          <div class="kpi-card"><div class="kpi-label">策略累計報酬率</div><div class="kpi-val ${totRet >= 0 ? "c-up" : "c-down"}">${totRet >= 0 ? "+" : ""}${totRet}%</div></div>
+          <div class="kpi-card"><div class="kpi-label">交易次數 / 勝率</div><div class="kpi-val c-info">${trades.length} 次 / ${winRate}%</div></div>
+          <div class="kpi-card"><div class="kpi-label">最大回落 (MDD)</div><div class="kpi-val c-down">${maxDD.toFixed(2)}%</div></div>
+        </div>
+        <table class="data-table">
+          <thead><tr><th>進場日期</th><th>進場價</th><th>出場日期</th><th>出場價</th><th>單筆報酬</th></tr></thead>
+          <tbody>
+            ${trades.length ? trades.slice(-8).reverse().map(t => `
+              <tr>
+                <td>${t.entryDate}</td><td>${t.entry}</td><td>${t.exitDate}</td><td>${t.exit}</td>
+                <td class="${t.ret >= 0 ? "c-up" : "c-down"}">${t.ret >= 0 ? "+" : ""}${t.ret}%</td>
+              </tr>
+            `).join("") : '<tr><td colspan="5" style="text-align:center;">此區間內無觸發買賣訊號</td></tr>'}
+          </tbody>
+        </table>
+      `;
+    };
+    $("bt-run").onclick = exec;
+    exec();
   }
 
   // 15. 任務報告
@@ -8418,10 +8527,16 @@ window.LiveTaiwanStock = (() => {
     $("ai-btn-cycle-theme").onclick = cycleTheme;
     $("ai-btn-theme-icon").onclick = cycleTheme;
 
-    $("ai-wl-add-btn").onclick = () => {
-      const v = $("ai-wl-input").value.trim();
-      if (v) { window.__addWl(v); $("ai-wl-input").value = ""; }
+    const addWlAction = async () => {
+      const raw = $("ai-wl-input").value.trim();
+      if (!raw) return;
+      const sid = await resolveSymbol(raw);
+      window.__addWl(sid);
+      $("ai-wl-input").value = "";
+      $("ai-wl-suggest-box").classList.add("hidden");
     };
+    $("ai-wl-add-btn").onclick = addWlAction;
+    $("ai-wl-input").addEventListener("keydown", e => { if (e.key === "Enter") addWlAction(); });
     $("ai-wl-refresh-btn").onclick = renderWatchlist;
 
     // API Modal
@@ -8555,6 +8670,33 @@ window.LiveTaiwanStock = (() => {
     inp.addEventListener("input", show);
     inp.addEventListener("focus", show);
     inp.addEventListener("blur", () => setTimeout(() => box.classList.add("hidden"), 180));
+
+    const wlInp = $("ai-wl-input");
+    const wlBox = $("ai-wl-suggest-box");
+    const showWl = async () => {
+      await LiveTaiwanStock.loadAllTaiwanStocks(state.token);
+      const q = wlInp.value.trim();
+      if (!q) { wlBox.classList.add("hidden"); return; }
+      const list = LiveTaiwanStock.searchStocks(q).slice(0, 8);
+      if (!list.length) { wlBox.classList.add("hidden"); return; }
+      wlBox.innerHTML = list.map(s => `
+        <div class="ai-suggest-item" data-sid="${s.stock_id}">
+          <span><b>${s.stock_id}</b> ${s.stock_name}</span>
+          <span class="ai-suggest-ind">+加入</span>
+        </div>
+      `).join("");
+      wlBox.classList.remove("hidden");
+      wlBox.querySelectorAll(".ai-suggest-item").forEach(el => {
+        el.onmousedown = () => {
+          wlBox.classList.add("hidden");
+          window.__addWl(el.dataset.sid);
+          wlInp.value = "";
+        };
+      });
+    };
+    wlInp.addEventListener("input", showWl);
+    wlInp.addEventListener("focus", showWl);
+    wlInp.addEventListener("blur", () => setTimeout(() => wlBox.classList.add("hidden"), 180));
   }
 
   window.AiRadarApp = {
