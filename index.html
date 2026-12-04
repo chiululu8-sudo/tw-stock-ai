@@ -2034,6 +2034,37 @@ canvas {
   color: #94a3b8;
 }
 
+
+/* === 字體與圖案放大優化 === */
+#part0AiRadarPage { font-size: 15px !important; }
+#part0AiRadarPage .sidebar { width: 235px !important; padding: 18px 14px !important; }
+#part0AiRadarPage .brand-title { font-size: 25px !important; }
+#part0AiRadarPage .brand-sub { font-size: 11.5px !important; }
+#part0AiRadarPage .nav-item { font-size: 14.5px !important; padding: 9px 12px !important; }
+#part0AiRadarPage .nav-icon { font-size: 16px !important; width: 22px !important; }
+#part0AiRadarPage .nav-tag { font-size: 11.5px !important; }
+#part0AiRadarPage .page-title { font-size: 28px !important; }
+#part0AiRadarPage .kpi-label { font-size: 12.5px !important; }
+#part0AiRadarPage .kpi-val { font-size: 21px !important; }
+#part0AiRadarPage .kpi-val.sm { font-size: 15px !important; }
+#part0AiRadarPage .card-title { font-size: 15px !important; }
+#part0AiRadarPage .card-sub { font-size: 12.5px !important; }
+#part0AiRadarPage .card-num { font-size: 12px !important; padding: 2px 8px !important; }
+#part0AiRadarPage .card-foot { font-size: 12.5px !important; line-height: 1.65 !important; }
+#part0AiRadarPage .kv-row { font-size: 13.5px !important; padding-bottom: 6px !important; }
+#part0AiRadarPage .bar-row { font-size: 13px !important; margin-bottom: 9px !important; }
+#part0AiRadarPage .bar-label { width: 96px !important; }
+#part0AiRadarPage .bar-track { height: 9px !important; }
+#part0AiRadarPage .bar-val { width: 40px !important; }
+#part0AiRadarPage .data-table { font-size: 13.5px !important; }
+#part0AiRadarPage .pill-btn { font-size: 13px !important; padding: 7px 15px !important; }
+#part0AiRadarPage .seg-btn { font-size: 12.5px !important; padding: 5px 12px !important; }
+#part0AiRadarPage .momentum-top-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+#part0AiRadarPage .momentum-bot-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+#part0AiRadarPage .donut-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+#part0AiRadarPage .donut-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+#part0AiRadarPage .donut-cell { min-width: 0; width: 100%; }
+
 </style>
 </head>
 <body>
@@ -5889,7 +5920,7 @@ window.StockCharts = (() => {
 
   function drawTagBox(ctx, x, y, text, borderColor, bgColor = "rgba(15, 23, 42, 0.88)") {
     ctx.save();
-    ctx.font = "bold 10px 'Microsoft JhengHei', sans-serif";
+    ctx.font = "bold 12px 'Microsoft JhengHei', sans-serif";
     const tw = ctx.measureText(text).width + 12;
     const th = 18;
     const rx = Math.max(4, Math.min(x - tw / 2, ctx.canvas.clientWidth - tw - 48));
@@ -5934,7 +5965,7 @@ window.StockCharts = (() => {
     // 網格與價格標籤
     ctx.strokeStyle = c.grid;
     ctx.fillStyle = c.muted;
-    ctx.font = "10px sans-serif";
+    ctx.font = "12px sans-serif";
     ctx.textAlign = "left";
     for (let g = 0; g <= 4; g++) {
       const pVal = minP + ((maxP - minP) * g) / 4;
@@ -6002,7 +6033,7 @@ window.StockCharts = (() => {
       if (yFair > padT && yFair < padT + priceH) {
         drawLine(ctx, [{ x: padL, y: yFair }, { x: w - padR, y: yFair }], "rgba(250, 204, 21, 0.5)", 1, [6, 3]);
         ctx.fillStyle = c.warn;
-        ctx.font = "10px sans-serif";
+        ctx.font = "12px sans-serif";
         ctx.textAlign = "left";
         ctx.fillText(`合理價 ${analysis.fairPrice}`, padL + 4, yFair - 4);
       }
@@ -6103,7 +6134,7 @@ window.StockCharts = (() => {
       drawLine(ctx, pts, "#f59e0b", 1.5);
 
       ctx.fillStyle = c.sub;
-      ctx.font = "10px sans-serif";
+      ctx.font = "12px sans-serif";
       ctx.textAlign = "left";
       ctx.fillText(label, padL + 4, subTop + 10);
     }
@@ -6130,7 +6161,7 @@ window.StockCharts = (() => {
             ctx.lineTo(w - padR, yy);
             ctx.stroke();
             ctx.fillStyle = "#38bdf8";
-            ctx.font = "10px sans-serif";
+            ctx.font = "12px sans-serif";
             ctx.fillText(`${(lv * 100).toFixed(1)}%`, padL + 4, yy - 2);
           });
         } else {
@@ -6173,7 +6204,7 @@ window.StockCharts = (() => {
 
     // 軸線與標籤
     ctx.fillStyle = c.sub;
-    ctx.font = "11px 'Microsoft JhengHei', sans-serif";
+    ctx.font = "13px 'Microsoft JhengHei', sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     for (let i = 0; i < count; i++) {
@@ -6215,7 +6246,7 @@ window.StockCharts = (() => {
       ctx.font = "bold 20px sans-serif";
       ctx.fillText(centerText, cx, cy - 4);
       ctx.fillStyle = c.sub;
-      ctx.font = "10px sans-serif";
+      ctx.font = "12px sans-serif";
       if (datasets[0]?.subText) ctx.fillText(datasets[0].subText, cx, cy + 14);
     }
   }
@@ -6235,7 +6266,7 @@ window.StockCharts = (() => {
     // 網格
     ctx.strokeStyle = c.grid;
     ctx.fillStyle = c.muted;
-    ctx.font = "10px sans-serif";
+    ctx.font = "12px sans-serif";
     ctx.textAlign = "right";
     for (let g = 0; g <= 3; g++) {
       const pv = minP + ((maxP - minP) * g) / 3;
@@ -6301,7 +6332,7 @@ window.StockCharts = (() => {
     const maxV = Math.max(...sub.map(p => p.volume), 1) * 1.25;
     ctx.strokeStyle = c.grid;
     ctx.fillStyle = c.muted;
-    ctx.font = "10px sans-serif";
+    ctx.font = "12px sans-serif";
     ctx.textAlign = "right";
     [0, 0.5, 1].forEach(r => {
       const y = padT + plotH * (1 - r);
@@ -6350,7 +6381,7 @@ window.StockCharts = (() => {
     ctx.beginPath(); ctx.moveTo(padL, zeroY); ctx.lineTo(w - padR, zeroY); ctx.stroke();
 
     ctx.fillStyle = c.muted;
-    ctx.font = "10px sans-serif";
+    ctx.font = "12px sans-serif";
     ctx.textAlign = "right";
     ctx.fillText(maxAbs.toLocaleString(), padL - 4, padT + 8);
     ctx.fillText("0", padL - 4, zeroY + 3);
@@ -6388,7 +6419,7 @@ window.StockCharts = (() => {
     const c = themeColors();
     const cx = w / 2, cy = h / 2 - 8;
     const r = Math.min(w, h) * 0.34;
-    const lw = 7;
+    const lw = 9;
 
     ctx.strokeStyle = "rgba(148, 163, 255, 0.14)";
     ctx.lineWidth = lw;
@@ -6403,13 +6434,13 @@ window.StockCharts = (() => {
     ctx.stroke();
 
     ctx.fillStyle = c.text;
-    ctx.font = "bold 16px sans-serif";
+    ctx.font = "bold 20px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(`${pct}%`, cx, cy);
 
     ctx.fillStyle = c.sub;
-    ctx.font = "11px 'Microsoft JhengHei', sans-serif";
+    ctx.font = "13px 'Microsoft JhengHei', sans-serif";
     ctx.fillText(label, cx, h - 8);
   }
 
@@ -6496,7 +6527,7 @@ window.StockCharts = (() => {
       ctx.textAlign = "center";
       ctx.fillText(pc.node.name, pc.x, pc.y + r + 13);
       ctx.fillStyle = ret >= 0 ? c.up : c.down;
-      ctx.font = "10px sans-serif";
+      ctx.font = "12px sans-serif";
       ctx.fillText(`${ret >= 0 ? "+" : ""}${ret}%`, pc.x, pc.y + r + 25);
     });
 
@@ -6557,7 +6588,7 @@ window.StockCharts = (() => {
     drawLine(ctx, yoyPts, "#facc15", 1.8);
     drawLine(ctx, momPts, "#94a3b8", 1.2, [3, 3]);
     ctx.fillStyle = c.muted;
-    ctx.font = "10px sans-serif";
+    ctx.font = "12px sans-serif";
     ctx.textAlign = "right";
     ctx.fillText(Math.round(maxRev).toLocaleString(), padL - 4, padT + 10);
     ctx.fillText("0", padL - 4, padT + plotH);
@@ -6617,7 +6648,7 @@ window.StockCharts = (() => {
       yPts.push({ x, y: padT + plotH - (d.yield_pct / maxY) * plotH });
       if (i % 2 === 0) {
         ctx.fillStyle = c.muted;
-        ctx.font = "10px sans-serif";
+        ctx.font = "12px sans-serif";
         ctx.textAlign = "center";
         ctx.fillText(d.year, x, h - 6);
       }
@@ -6650,7 +6681,7 @@ window.StockCharts = (() => {
     drawLine(ctx, pPts, "#facc15", 1.4);
     drawLine(ctx, fPts, "#818cf8", 2.0);
     ctx.fillStyle = c.muted;
-    ctx.font = "10px sans-serif";
+    ctx.font = "12px sans-serif";
     ctx.textAlign = "right";
     ctx.fillText(`${fMax.toFixed(0)}%`, padL - 4, padT + 10);
     ctx.fillText(`${fMin.toFixed(0)}%`, padL - 4, padT + plotH);
@@ -6678,7 +6709,7 @@ window.StockCharts = (() => {
 
     ctx.strokeStyle = c.grid;
     ctx.fillStyle = c.muted;
-    ctx.font = "10px sans-serif";
+    ctx.font = "12px sans-serif";
     ctx.textAlign = "right";
     [mn, (mn + mx) / 2, mx].forEach(v => {
       const y = padT + ((mx - v) / Math.max(0.1, mx - mn)) * plotH;
@@ -7428,11 +7459,11 @@ window.LiveTaiwanStock = (() => {
 
         <div class="card">
           ${cardHead("11", "健康度綜合評估表", "", "")}
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
-            <canvas id="cv-d-chip"></canvas>
-            <canvas id="cv-d-tech"></canvas>
-            <canvas id="cv-d-fund"></canvas>
-            <canvas id="cv-d-vol"></canvas>
+          <div class="donut-grid-2">
+            <div class="donut-cell"><canvas id="cv-d-chip"></canvas></div>
+            <div class="donut-cell"><canvas id="cv-d-tech"></canvas></div>
+            <div class="donut-cell"><canvas id="cv-d-fund"></canvas></div>
+            <div class="donut-cell"><canvas id="cv-d-vol"></canvas></div>
           </div>
         </div>
 
@@ -7485,19 +7516,19 @@ window.LiveTaiwanStock = (() => {
       <div class="momentum-bot-grid">
         <div class="card">
           ${cardHead("16", "買賣力分布圖", "法人與非法人", "")}
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">
-            <canvas id="cv-bf-inst"></canvas>
-            <canvas id="cv-bf-nonbuy"></canvas>
+          <div class="donut-grid-2" style="margin-top:6px;">
+            <div class="donut-cell"><canvas id="cv-bf-inst"></canvas></div>
+            <div class="donut-cell"><canvas id="cv-bf-nonbuy"></canvas></div>
           </div>
-          <div style="width:50%;margin:0 auto;"><canvas id="cv-bf-nonsell"></canvas></div>
+          <div class="donut-cell" style="width:52%;margin:4px auto 0;"><canvas id="cv-bf-nonsell"></canvas></div>
         </div>
 
         <div class="card">
           ${cardHead("17", "多空強度分布", "", "")}
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:16px;">
-            <canvas id="cv-str-bull"></canvas>
-            <canvas id="cv-str-bear"></canvas>
-            <canvas id="cv-str-vol"></canvas>
+          <div class="donut-grid-3" style="margin-top:14px;">
+            <div class="donut-cell"><canvas id="cv-str-bull"></canvas></div>
+            <div class="donut-cell"><canvas id="cv-str-bear"></canvas></div>
+            <div class="donut-cell"><canvas id="cv-str-vol"></canvas></div>
           </div>
           <div class="card-foot" style="text-align:center;margin-top:18px;">
             信號等級：<b class="c-info" style="font-size:15px;">${sigLevel} 級區</b><br/>
@@ -7519,20 +7550,20 @@ window.LiveTaiwanStock = (() => {
       </div>
     `;
 
-    StockCharts.drawDonut($("cv-d-chip"), a.scores.chip, "#4ade80", "籌碼健康", 86);
-    StockCharts.drawDonut($("cv-d-tech"), a.scores.trend, "#facc15", "技術結構", 86);
-    StockCharts.drawDonut($("cv-d-fund"), a.scores.momentum, "#a5b4fc", "資金動能", 86);
-    StockCharts.drawDonut($("cv-d-vol"), a.scores.volatility, "#38bdf8", "波動穩定", 86);
+    StockCharts.drawDonut($("cv-d-chip"), a.scores.chip, "#4ade80", "籌碼健康", 110);
+    StockCharts.drawDonut($("cv-d-tech"), a.scores.trend, "#facc15", "技術結構", 110);
+    StockCharts.drawDonut($("cv-d-fund"), a.scores.momentum, "#a5b4fc", "資金動能", 110);
+    StockCharts.drawDonut($("cv-d-vol"), a.scores.volatility, "#38bdf8", "波動穩定", 110);
 
     StockCharts.drawChipMiniLine($("cv-chip-mini"), d.institutional, 75);
 
-    StockCharts.drawDonut($("cv-bf-inst"), instRatio, "#fb7185", "法人買進占比", 104);
-    StockCharts.drawDonut($("cv-bf-nonbuy"), nonInstBuy, "#facc15", "非法人買進占比", 104);
-    StockCharts.drawDonut($("cv-bf-nonsell"), nonInstSell, "#4ade80", "非法人賣出占比", 104);
+    StockCharts.drawDonut($("cv-bf-inst"), instRatio, "#fb7185", "法人買進占比", 126);
+    StockCharts.drawDonut($("cv-bf-nonbuy"), nonInstBuy, "#facc15", "非法人買進占比", 126);
+    StockCharts.drawDonut($("cv-bf-nonsell"), nonInstSell, "#4ade80", "非法人賣出占比", 126);
 
-    StockCharts.drawDonut($("cv-str-bull"), a.energy.bull, "#fb7185", "多方強度", 110);
-    StockCharts.drawDonut($("cv-str-bear"), a.energy.bear, "#4ade80", "空方強度", 110);
-    StockCharts.drawDonut($("cv-str-vol"), a.scores.liquidity, "#a5b4fc", "量能強度", 110);
+    StockCharts.drawDonut($("cv-str-bull"), a.energy.bull, "#fb7185", "多方強度", 132);
+    StockCharts.drawDonut($("cv-str-bear"), a.energy.bear, "#4ade80", "空方強度", 132);
+    StockCharts.drawDonut($("cv-str-vol"), a.scores.liquidity, "#a5b4fc", "量能強度", 132);
   }
 
   // 3. K線工作台 (對應 IMG_6343, IMG_6350)
