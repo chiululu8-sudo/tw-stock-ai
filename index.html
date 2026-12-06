@@ -2116,6 +2116,7 @@ canvas {
         </div>
       <nav class="nav-list" id="ai-nav-list">
         <button class="nav-item active" data-tab="overview"><span class="nav-icon">⊞</span><span class="nav-label">總覽</span><span class="nav-tag">技術面</span></button>
+        <button class="nav-item" data-tab="macro"><span class="nav-icon">🌍</span><span class="nav-label">總經大盤</span><span class="nav-tag">總經</span></button>
         <button class="nav-item" data-tab="momentum"><span class="nav-icon">◎</span><span class="nav-label">主力動能</span><span class="nav-tag">技術面</span></button>
         <button class="nav-item" data-tab="kline"><span class="nav-icon">⫼</span><span class="nav-label">K線工作台</span><span class="nav-tag">技術面</span></button>
         <button class="nav-item" data-tab="compare"><span class="nav-icon">⚖</span><span class="nav-label">雙股對比</span><span class="nav-tag">技術面</span></button>
@@ -7851,6 +7852,7 @@ window.LiveTaiwanStock = (() => {
     const t = state.tab;
 
     if (t === "overview") renderOverview(container);
+    else if (t === "macro") renderMacro(container);
     else if (t === "momentum") renderMomentum(container);
     else if (t === "kline") renderKlineWorkbench(container);
     else if (t === "compare") renderCompare(container);
@@ -7866,6 +7868,168 @@ window.LiveTaiwanStock = (() => {
     else if (t === "alerts") renderAlerts(container);
     else if (t === "backtest") renderBacktest(container);
     else if (t === "report") renderReport(container);
+  }
+
+
+  // 0. 總經大盤與大盤高檔警訊 (依真實公布排程與課程講義核心建立)
+  async function renderMacro(el) {
+    const defMacro = {
+      scorePeriod: "2026/10",
+      score: 40,
+      scoreNote: "維持紅燈，變動項為製造業營業氣候測驗點",
+      nextTaiwanDate: "每月 27～28 日 16:00（下期 12/28 公布）",
+      leadPeriod: "2026/10",
+      leadVal: 104.64,
+      leadChg: 0.46,
+      leadSlope: "正斜率 (+)",
+      nfpPeriod: "2026/11",
+      nfpVal: "-6,000 人（預期 +9.2 萬）",
+      cpiPeriod: "2026/10",
+      cpiVal: "3.6%",
+      fedRate: "維持高檔觀望軟著陸",
+      nextUsDate: "非農：每月第一個週五 ｜ CPI：每月 10～14 日"
+    };
+    const m = Object.assign({}, defMacro, JSON.parse(localStorage.getItem("radar_macro_v1") || "{}"));
+
+    el.innerHTML = `<div class="card" style="padding:24px;text-align:center;">正在連線計算大盤代表 (0050) 最新月 K 值與總經氣象...</div>`;
+
+    // 抓取 0050 真實資料計算大盤代表月 K 值
+    let twMonthK = "--", twLastClose = "--", twWarn = "資料讀取中";
+    try {
+      const mData = await LiveTaiwanStock.fetchFullStockData("0050", state.token);
+      if (mData && mData.prices && mData.prices.length > 25) {
+        const monthBars = StockEngine.aggregatePeriod(mData.prices, "month");
+        const mkd = StockEngine.kd(monthBars);
+        const kVal = Math.round(mkd.k[mkd.k.length - 1]);
+        twMonthK = kVal;
+        twLastClose = mData.prices[mData.prices.length - 1].close;
+        twWarn = kVal >= 90 ? "⚠ 達 90~94 高檔過熱警訊區" : kVal >= 80 ? "偏熱區 (留意龍頭拉回)" : kVal <= 25 ? "低檔超賣區" : "中性健康區間";
+      }
+    } catch (_) {}
+
+    const lightColor = m.score >= 38 ? "#ef4444" : m.score >= 32 ? "#f97316" : m.score >= 23 ? "#22c55e" : m.score >= 17 ? "#eab308" : "#38bdf8";
+    const lightName = m.score >= 38 ? "紅燈 (景氣熱絡)" : m.score >= 32 ? "黃紅燈 (轉向熱絡)" : m.score >= 23 ? "綠燈 (穩定)" : m.score >= 17 ? "黃藍燈 (轉向)" : "藍燈 (低迷)";
+    const slopeGood = String(m.leadSlope).includes("正");
+
+    el.innerHTML = `
+      <div class="card" style="margin-bottom:10px;">
+        ${cardHead("00", "總經動態管理與大盤氣象儀表板", "掌握景氣燈號、領先指標斜率與美國利率通膨", "")}
+        <div class="toolbar-row" style="justify-content:space-between;">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <span class="pill-btn" style="border-color:${lightColor};color:${lightColor};">● 景氣信號：${lightName} (${m.score}分)</span>
+            <span class="pill-btn ${slopeGood ? "primary" : ""}">📈 領先指標斜率：${m.leadSlope}</span>
+            <span class="pill-btn">📊 大盤代表(0050) 月K：${twMonthK} (${twWarn})</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="pill-btn" id="btn-macro-edit">📝 更新最新總經數據</button>
+            <button class="pill-btn" id="btn-macro-reset">↺ 恢復基準</button>
+          </div>
+        </div>
+
+        <!-- 編輯區 (預設隱藏) -->
+        <div id="macro-edit-box" class="hidden" style="background:var(--card-bg-alt);padding:14px;border-radius:14px;border:1px solid var(--card-border);margin-bottom:12px;">
+          <div style="font-weight:700;margin-bottom:8px;">更新官方最新公布數據（儲存於本機瀏覽器）：</div>
+          <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;">
+            <div><label class="form-label">景氣燈號期別</label><input id="me-sp" class="form-input" value="${m.scorePeriod}"></div>
+            <div><label class="form-label">景氣綜合判斷分數</label><input id="me-sc" type="number" class="form-input" value="${m.score}"></div>
+            <div><label class="form-label">領先指標指數</label><input id="me-lv" type="number" step="0.01" class="form-input" value="${m.leadVal}"></div>
+            <div><label class="form-label">領先指標月增% / 斜率</label><select id="me-ls" class="form-input"><option value="正斜率 (+)" ${slopeGood ? "selected" : ""}>正斜率 (+) 由負轉正/續揚</option><option value="負斜率 (-)" ${!slopeGood ? "selected" : ""}>負斜率 (-) 由正轉負警訊</option></select></div>
+            <div><label class="form-label">美國非農就業最新值</label><input id="me-nfp" class="form-input" value="${m.nfpVal}"></div>
+            <div><label class="form-label">美國 CPI 年增率</label><input id="me-cpi" class="form-input" value="${m.cpiVal}"></div>
+            <div><label class="form-label">景氣燈號備註</label><input id="me-sn" class="form-input" value="${m.scoreNote}"></div>
+            <div style="display:flex;align-items:flex-end;gap:8px;"><button class="pill-btn primary" id="btn-macro-save">💾 儲存更新</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2col">
+        <!-- 指標 1：台灣景氣對策信號 -->
+        <div class="card">
+          ${cardHead("M1", "台灣景氣對策信號 (國發會)", `期別 ${m.scorePeriod} · ${lightName}`, "")}
+          <div style="display:flex;align-items:center;gap:16px;margin:8px 0 12px;">
+            <div style="width:68px;height:68px;border-radius:50%;background:${lightColor};display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:900;color:#fff;box-shadow:0 0 18px ${lightColor};">${m.score}分</div>
+            <div style="flex:1;">
+              <div style="font-size:15px;font-weight:700;color:${lightColor};">${lightName}</div>
+              <div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px;">備註：${m.scoreNote}</div>
+              <div style="font-size:12px;color:var(--warn);margin-top:4px;">📅 更新時間：${m.nextTaiwanDate}</div>
+            </div>
+          </div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-k">👀 怎麼看</span><span class="kv-v" style="max-width:75%;font-weight:500;">9~16 藍燈(低迷)、17~22 黃藍、23~31 綠燈(穩定)、32~37 黃紅、38~45 紅燈(熱絡)，並留意 9 項構成項目誰變燈。</span></div>
+            <div class="kv-row"><span class="kv-k">💡 為什麼重要</span><span class="kv-v" style="max-width:75%;font-weight:500;">反映台灣出口、工業生產與製造業真實溫度，是判斷台股多頭週期位置的核心座標。</span></div>
+            <div class="kv-row"><span class="kv-k">⚡ 會影響什麼</span><span class="kv-v" style="max-width:75%;font-weight:500;">長期紅燈代表處於景氣高檔區，操作須採動態管理、不追高；若由紅轉黃紅/綠燈代表擴張降溫。</span></div>
+          </div>
+          <div class="card-foot"><a href="https://index.ndc.gov.tw/n/zh_tw" target="_blank" style="color:var(--accent);">🔗 前往國發會景氣指標查詢系統查詢最新一期 →</a></div>
+        </div>
+
+        <!-- 指標 2：台灣領先指標不含趨勢指數 -->
+        <div class="card">
+          ${cardHead("M2", "台灣領先指標不含趨勢指數 (國發會)", `期別 ${m.leadPeriod} · 指數 ${m.leadVal}`, "")}
+          <div style="display:flex;align-items:center;gap:16px;margin:8px 0 12px;">
+            <div style="padding:12px 16px;border-radius:14px;background:var(--card-bg-alt);border:1px solid var(--card-border);text-align:center;">
+              <div style="font-size:22px;font-weight:900;color:${slopeGood ? "var(--up)" : "var(--down)"};">${m.leadVal}</div>
+              <div style="font-size:12px;color:${slopeGood ? "var(--up)" : "var(--down)"};">${m.leadSlope}</div>
+            </div>
+            <div style="flex:1;">
+              <div style="font-size:15px;font-weight:700;">斜率狀態：<span class="${slopeGood ? "c-up" : "c-down"}">${slopeGood ? "維持向上 (可偏多看待)" : "轉折向下 (減碼/停損警訊)"}</span></div>
+              <div style="font-size:12px;color:var(--warn);margin-top:6px;">📅 更新時間：每月 27～28 日 16:00 與景氣燈號同步更新</div>
+            </div>
+          </div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-k">👀 怎麼看</span><span class="kv-v" style="max-width:75%;font-weight:500;">重點不在絕對數字高低，而在「斜率方向轉折」：連續上升 vs 由正轉負。</span></div>
+            <div class="kv-row"><span class="kv-k">💡 為什麼重要</span><span class="kv-v" style="max-width:75%;font-weight:500;">由外銷訂單、股價指數、實質貨幣總計數等組成，通常領先實體景氣 3～6 個月反應。</span></div>
+            <div class="kv-row"><span class="kv-k">⚡ 會影響什麼</span><span class="kv-v" style="max-width:75%;font-weight:500;">斜率「由負轉正」可樂觀看多；一旦「由正轉負」，往往領先預告中期波段結束，是做多者重要減碼警訊！</span></div>
+          </div>
+          <div class="card-foot"><a href="https://index.ndc.gov.tw/n/zh_tw" target="_blank" style="color:var(--accent);">🔗 前往國發會確認最新斜率轉折 →</a></div>
+        </div>
+
+        <!-- 指標 3：美國非農就業、Fed 利率與 CPI -->
+        <div class="card">
+          ${cardHead("M3", "美國非農就業 · Fed 利率 · CPI 通膨", `非農 ${m.nfpPeriod} / CPI ${m.cpiPeriod}`, "")}
+          <div class="kv-list" style="margin:6px 0 10px;">
+            <div class="kv-row"><span class="kv-k">最新非農就業</span><span class="kv-v c-info">${m.nfpVal}</span></div>
+            <div class="kv-row"><span class="kv-k">最新 CPI 年增率</span><span class="kv-v c-warn">${m.cpiVal} (Fed 目標 2%~2.5%)</span></div>
+            <div class="kv-row"><span class="kv-k">📅 更新時間</span><span class="kv-v" style="color:var(--warn);">${m.nextUsDate}</span></div>
+          </div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-k">👀 怎麼看</span><span class="kv-v" style="max-width:75%;font-weight:500;">非農就業看實際值與市場預期的落差；CPI 看是否持續朝 2%~2.5% 目標收斂。</span></div>
+            <div class="kv-row"><span class="kv-k">💡 為什麼重要</span><span class="kv-v" style="max-width:75%;font-weight:500;">直接決定 Fed 聯準會升降息節奏與美債殖利率走勢，是全球科技股估值的總開關。</span></div>
+            <div class="kv-row"><span class="kv-k">⚡ 會影響什麼</span><span class="kv-v" style="max-width:75%;font-weight:500;">通膨反彈或延後降息會引導外資提款台積電等電子權值股；若溫和降溫軟著陸，台股易於 W 底打底後迎來回升。</span></div>
+          </div>
+          <div class="card-foot"><a href="https://www.investing.com/economic-calendar/" target="_blank" style="color:var(--accent);">🔗 查看全球財經日曆 (非農 / CPI / FOMC) →</a></div>
+        </div>
+
+        <!-- 指標 4：台股大盤高檔 4 大警訊實測 -->
+        <div class="card">
+          ${cardHead("M4", "台股大盤高檔警訊即時實測", `0050 大盤代表即時收盤 ${twLastClose}`, "")}
+          <div class="kv-list" style="margin:6px 0 10px;">
+            <div class="kv-row"><span class="kv-k">大盤代表(0050) 月K值</span><span class="kv-v ${twMonthK >= 90 ? "c-down" : "c-info"}" style="font-size:18px;">${twMonthK} <span style="font-size:12px;">(${twWarn})</span></span></div>
+            <div class="kv-row"><span class="kv-k">📅 更新時間</span><span class="kv-v" style="color:var(--warn);">每個交易日 13:30 收盤後自動隨 FinMind 即時更新</span></div>
+          </div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-k">👀 怎麼看</span><span class="kv-v" style="max-width:75%;font-weight:500;">檢查「高檔 4 大警訊」：① 月 K 值達 90~94 以上 ② 單日爆大量 ③ 5 日均量過熱 ④ 台積電等龍頭股陸續拉回。</span></div>
+            <div class="kv-row"><span class="kv-k">💡 為什麼重要</span><span class="kv-v" style="max-width:75%;font-weight:500;">月線層級的動能過熱通常代表波段獲利了結賣壓累積，能避免在歷史高檔區滿倉套牢。</span></div>
+            <div class="kv-row"><span class="kv-k">⚡ 會影響什麼</span><span class="kv-v" style="max-width:75%;font-weight:500;">警訊亮起時應分批獲利了結或縮減持股水位，等待季線翻正或大盤打出 W 底第二隻腳再進場。</span></div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    $("btn-macro-edit").onclick = () => $("macro-edit-box").classList.toggle("hidden");
+    $("btn-macro-reset").onclick = () => { localStorage.removeItem("radar_macro_v1"); renderMacro(el); };
+    $("btn-macro-save").onclick = () => {
+      const updated = {
+        scorePeriod: $("me-sp").value.trim(),
+        score: parseInt($("me-sc").value, 10) || 40,
+        leadVal: parseFloat($("me-lv").value) || 104.64,
+        leadSlope: $("me-ls").value,
+        nfpVal: $("me-nfp").value.trim(),
+        cpiVal: $("me-cpi").value.trim(),
+        scoreNote: $("me-sn").value.trim(),
+      };
+      localStorage.setItem("radar_macro_v1", JSON.stringify(updated));
+      renderMacro(el);
+    };
   }
 
   // 1. 總覽 (對應 IMG_6341, IMG_6349)
