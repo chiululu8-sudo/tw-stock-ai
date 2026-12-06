@@ -2131,6 +2131,7 @@ canvas {
         <button class="nav-item" data-tab="ai_judge"><span class="nav-icon">🤖</span><span class="nav-label">AI 研判</span><span class="nav-tag">AI 資訊</span></button>
         <button class="nav-item" data-tab="news"><span class="nav-icon">📰</span><span class="nav-label">新聞情緒</span><span class="nav-tag">AI 資訊</span></button>
         <div class="nav-divider"></div>
+        <button class="nav-item" data-tab="pattern_screener"><span class="nav-icon">🎯</span><span class="nav-label">型態選股</span><span class="nav-tag">交易</span></button>
         <button class="nav-item" data-tab="screener"><span class="nav-icon">▽</span><span class="nav-label">條件選股</span><span class="nav-tag">交易</span></button>
         <button class="nav-item" data-tab="alerts"><span class="nav-icon">💼</span><span class="nav-label">持倉警示</span><span class="nav-tag">交易</span></button>
         <button class="nav-item" data-tab="backtest"><span class="nav-icon">⚗</span><span class="nav-label">策略回測</span><span class="nav-tag">交易</span></button>
@@ -7860,6 +7861,7 @@ window.LiveTaiwanStock = (() => {
     else if (t === "chip_risk") renderChipRisk(container);
     else if (t === "ai_judge") renderAiJudge(container);
     else if (t === "news") renderNews(container);
+    else if (t === "pattern_screener") renderPatternScreener(container);
     else if (t === "screener") renderScreener(container);
     else if (t === "alerts") renderAlerts(container);
     else if (t === "backtest") renderBacktest(container);
@@ -8209,8 +8211,7 @@ window.LiveTaiwanStock = (() => {
         <div class="card">
           ${cardHead("40", "型態回測", "出現後 5 / 10 日勝率", "")}
           <div style="overflow-x:auto;max-height:430px;overflow-y:auto;">
-            <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
-        <table class="data-table">
+            <table class="data-table">
               <thead>
                 <tr><th>型態</th><th>次數</th><th>5日勝率</th><th>5日均報</th><th>10日勝率</th></tr>
               </thead>
@@ -8446,7 +8447,6 @@ window.LiveTaiwanStock = (() => {
         <div class="kv-row"><span class="kv-k">與同業平均相關</span><span class="kv-v">${avgCorr}</span></div>
       </div>
       <div style="max-height:200px;overflow-y:auto;">
-        <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
         <table class="data-table">
           <thead><tr><th>個股</th><th>今日</th><th>20日</th><th>60日</th><th>相關</th></tr></thead>
           <tbody>
@@ -8467,6 +8467,7 @@ window.LiveTaiwanStock = (() => {
 
   window.__goStock = sym => { state.tab = "overview"; activateNav("overview"); loadStock(sym); };
   window.__goTab = tab => { state.tab = tab; activateNav(tab); renderTab(); };
+  window.__goStockTab = (sym, tab) => { state.tab = tab; activateNav(tab); loadStock(sym); };
 
   // 6. 產業比較
   async function renderIndustryCompare(el) {
@@ -8495,7 +8496,6 @@ window.LiveTaiwanStock = (() => {
       </div>
       <div class="card">
         ${cardHead("23", "產業比較矩陣", `${net.industry} 同業績效與成交值排行`, "")}
-        <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
         <table class="data-table">
           <thead><tr><th>代號</th><th>名稱</th><th>今日漲跌</th><th>20日漲跌</th><th>60日漲跌</th><th>成交值(億)</th><th>相關係數</th><th>操作</th></tr></thead>
           <tbody>
@@ -8700,7 +8700,6 @@ window.LiveTaiwanStock = (() => {
       </div>
       <div class="card">
         ${cardHead("32", "融資融券與資券變化", "近 15 日明細", "")}
-        <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
         <table class="data-table">
           <thead><tr><th>日期</th><th>融資餘額(張)</th><th>融券餘額(張)</th><th>券資比</th><th>當沖張數</th></tr></thead>
           <tbody>
@@ -8824,6 +8823,180 @@ window.LiveTaiwanStock = (() => {
     `;
   }
 
+
+  // 12B. 型態選股 (只掃描最近剛成型的型態 + AI 成功率評估)
+  function renderPatternScreener(el) {
+    el.innerHTML = `
+      <div class="card">
+        ${cardHead("46", "AI 型態選股", "即時掃描最近剛成型之 K 線與波段型態 · 結合歷史勝率、DMI趨勢與法人籌碼評估 AI 成功率", "")}
+        <div class="toolbar-row">
+          <span class="seg-label">成型時效</span>
+          <select id="ps-days" class="filter-select">
+            <option value="3">近 3 個交易日剛成型</option>
+            <option value="5" selected>近 5 個交易日剛成型</option>
+            <option value="10">近 10 個交易日剛成型</option>
+          </select>
+          <span class="seg-label">型態方向</span>
+          <select id="ps-dir" class="filter-select">
+            <option value="bull" selected>只看偏多起漲型態</option>
+            <option value="all">全部型態 (含偏空警戒)</option>
+            <option value="bear">只看偏空轉弱型態</option>
+          </select>
+          <span class="seg-label">掃描股池</span>
+          <select id="ps-pool" class="filter-select">
+            <option value="core" selected>自選股 + 熱門/同業精選 (約25檔)</option>
+            <option value="industry">目前股票所屬全產業同業</option>
+            <option value="hot40">台股熱門權值與題材 40 檔</option>
+          </select>
+          <span class="seg-label">AI 成功率 ≥</span>
+          <input id="ps-minrate" class="filter-input" value="50" />%
+          <button class="pill-btn primary" id="ps-run-btn">🎯 開始掃描剛成型型態</button>
+        </div>
+        <div id="ps-status" style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;"></div>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>代號 / 名稱</th>
+                <th>產業</th>
+                <th>收盤</th>
+                <th>漲跌%</th>
+                <th>剛成型型態</th>
+                <th>成型日期</th>
+                <th>同型態歷史勝率(5日)</th>
+                <th>趨勢/籌碼共振</th>
+                <th>AI 預估成功率</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="ps-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    const runScan = async () => {
+      const lookback = parseInt($("ps-days").value, 10) || 5;
+      const dirFilter = $("ps-dir").value;
+      const poolType = $("ps-pool").value;
+      const minRate = parseFloat($("ps-minrate").value) || 0;
+
+      await LiveTaiwanStock.loadAllTaiwanStocks(state.token);
+      const hotList = [
+        "2330","2317","2454","2303","2308","2382","3231","6669","2603","2609",
+        "2881","2882","2891","1519","3017","2379","3034","2344","2337","2363",
+        "2357","2376","2301","2408","2468","2471","3008","3661","5274","2383",
+        "1503","1513","2049","2327","2345","2360","3037","3443","3533","3653"
+      ];
+      let poolIds = [];
+      if (poolType === "industry") {
+        poolIds = [state.symbol, ...LiveTaiwanStock.getIndustryPeers(state.symbol, 24).peers.map(p => p.stock_id)];
+      } else if (poolType === "hot40") {
+        poolIds = hotList;
+      } else {
+        poolIds = Array.from(new Set([
+          state.symbol,
+          ...state.watchlist,
+          ...LiveTaiwanStock.getIndustryPeers(state.symbol, 8).peers.map(p => p.stock_id),
+          ...hotList.slice(0, 15)
+        ])).slice(0, 26);
+      }
+
+      $("ps-status").textContent = `正在即時連線掃描 ${poolIds.length} 檔股票近 ${lookback} 個交易日剛成型之型態...`;
+      $("ps-tbody").innerHTML = '<tr><td colspan="10" style="text-align:center;padding:20px;">掃描計算中，請稍候...</td></tr>';
+
+      const fetched = await Promise.allSettled(poolIds.map(id => LiveTaiwanStock.fetchFullStockData(id, state.token)));
+      const hits = [];
+
+      fetched.forEach(res => {
+        if (res.status !== "fulfilled") return;
+        const sd = res.value;
+        const prices = sd.prices;
+        if (!prices || prices.length < 35) return;
+
+        const an = StockEngine.analyzeStock(sd);
+        const patRes = StockEngine.detectPatterns(prices);
+        const minIdx = prices.length - lookback;
+        // 找出最近 lookback 天內剛成型的型態 (過濾掉太常見無方向性的單純十字星，優先看結構/反轉型態)
+        const recentEvents = patRes.events.filter(ev => ev.index >= minIdx && ev.name !== "十字星");
+        if (!recentEvents.length) return;
+
+        // 取最新的一筆剛成型型態
+        const latestEv = recentEvents[recentEvents.length - 1];
+        if (dirFilter !== "all" && latestEv.dir !== dirFilter) return;
+
+        const btRow = patRes.backtestRows.find(r => r.name === latestEv.name);
+        const histWin5 = btRow && btRow.count > 0 ? btRow.win5 : 50;
+        const histAvg5 = btRow && btRow.count > 0 ? btRow.avg5 : 0;
+
+        // 計算確定性 AI 預估成功率 (結合：同型態歷史勝率 45% + DMI/均線趨勢同向 25% + 法人買賣同向 15% + 量能配合 15%)
+        const isBull = latestEv.dir === "bull";
+        const trendAligned = isBull
+          ? (an.scores.trend >= 60 && an.lectureRules.adxVal >= 20 && an.lectureRules.pdiVal >= an.lectureRules.mdiVal)
+          : (an.scores.trend < 55 && an.lectureRules.mdiVal > an.lectureRules.pdiVal);
+        const instAligned = isBull ? (an.inst5 > 0) : (an.inst5 < 0);
+        const volAligned = an.prices ? true : (an.energy.bull >= 50 === isBull);
+
+        const trendScorePart = trendAligned ? 85 : (an.lectureRules.adxVal >= 25 ? 55 : 40);
+        const instScorePart = instAligned ? 85 : 35;
+        const volScorePart = ((isBull && an.lectureRules.vpQuadrant.includes("價漲量增")) || (!isBull && an.lectureRules.vpQuadrant.includes("價跌量增"))) ? 85 : 50;
+
+        const aiSuccessRate = Math.min(95, Math.max(15, Math.round(
+          histWin5 * 0.45 + trendScorePart * 0.25 + instScorePart * 0.15 + volScorePart * 0.15
+        )));
+
+        if (aiSuccessRate < minRate) return;
+
+        const daysAgo = prices.length - 1 - latestEv.index;
+        const tags = [];
+        if (trendAligned) tags.push("均線/DMI共振");
+        if (instAligned) tags.push(isBull ? "法人近5日買超" : "法人近5日賣超");
+        if (an.lectureRules.weekObvUp && isBull) tags.push("週OBV↑");
+
+        hits.push({
+          symbol: sd.symbol,
+          name: sd.name,
+          industry: sd.industry,
+          close: an.last.close,
+          pct: an.pct,
+          patternName: latestEv.name,
+          dir: latestEv.dir,
+          date: latestEv.date,
+          daysAgo,
+          histWin5,
+          histAvg5,
+          histCount: btRow ? btRow.count : 1,
+          resonance: tags.length ? tags.join(" · ") : "純型態觸發",
+          aiSuccessRate,
+        });
+      });
+
+      hits.sort((a, b) => b.aiSuccessRate - a.aiSuccessRate || a.daysAgo - b.daysAgo);
+      $("ps-status").textContent = `掃描完成：共檢查 ${poolIds.length} 檔股票，發現 ${hits.length} 檔於近 ${lookback} 個交易日內剛成型符合條件之型態。`;
+
+      $("ps-tbody").innerHTML = hits.length ? hits.map(h => `
+        <tr>
+          <td><b style="cursor:pointer;" onclick="window.__goStock('${h.symbol}')">${h.symbol} ${h.name}</b></td>
+          <td style="font-size:12px;color:var(--text-secondary);">${h.industry}</td>
+          <td><b>${h.close}</b></td>
+          <td class="${h.pct >= 0 ? "c-up" : "c-down"}">${h.pct >= 0 ? "+" : ""}${h.pct}%</td>
+          <td><span class="pill-btn ${h.dir === "bull" ? "primary" : ""}" style="padding:3px 10px;font-size:12px;">${h.dir === "bull" ? "▲ 偏多" : "▼ 偏空"} · ${h.patternName}</span></td>
+          <td>${h.date} <span style="font-size:11px;color:var(--warn);">(${h.daysAgo === 0 ? "今日最新" : h.daysAgo + "日前"})</span></td>
+          <td>${h.histWin5}% <span style="font-size:11px;color:var(--text-muted);">(樣本${h.histCount}次 / 均${h.histAvg5 >= 0 ? "+" : ""}${h.histAvg5}%)</span></td>
+          <td style="font-size:12px;">${h.resonance}</td>
+          <td><b class="${h.aiSuccessRate >= 70 ? "c-up" : h.aiSuccessRate >= 55 ? "c-warn" : "c-down"}" style="font-size:16px;">${h.aiSuccessRate}%</b></td>
+          <td>
+            <button class="mini-action-btn" onclick="window.__goStockTab('${h.symbol}','kline')">K線檢視</button>
+            <button class="mini-action-btn" onclick="window.__addWl('${h.symbol}')">+自選</button>
+          </td>
+        </tr>
+      `).join("") : '<tr><td colspan="10" style="text-align:center;padding:24px;">目前條件下近幾日內無剛成型的型態，可放寬「成型時效」或降低「AI 成功率」門檻再試。</td></tr>';
+    };
+
+    $("ps-run-btn").onclick = runScan;
+    runScan();
+  }
+
   // 12. 條件選股 (對應 IMG_6351)
   function renderScreener(el) {
     el.innerHTML = `
@@ -8845,8 +9018,7 @@ window.LiveTaiwanStock = (() => {
           <button class="pill-btn" id="sc-csv-btn">匯出 CSV</button>
         </div>
         <div style="overflow-x:auto;">
-          <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
-        <table class="data-table">
+          <table class="data-table">
             <thead>
               <tr><th>代號</th><th>名稱</th><th>市場</th><th>收盤</th><th>漲跌%</th><th>成交值(億)</th><th>殖利率%</th><th>本益比</th><th>淨值比</th><th>營收年增%</th><th>法人連買(日)</th><th>技術評分</th><th>KD</th><th>操作</th></tr>
             </thead>
@@ -8964,8 +9136,7 @@ window.LiveTaiwanStock = (() => {
           <button class="pill-btn primary" id="al-add-btn">新增持倉</button>
         </div>
         <div style="overflow-x:auto;">
-          <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
-        <table class="data-table">
+          <table class="data-table">
             <thead><tr><th>代號名稱</th><th>現價</th><th>成本</th><th>張數</th><th>未實現損益</th><th>報酬率</th><th>停損價</th><th>目標價</th><th>狀態警示</th><th>操作</th></tr></thead>
             <tbody id="al-tbody"><tr><td colspan="10" style="text-align:center;">正在計算即時持倉損益...</td></tr></tbody>
           </table>
