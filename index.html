@@ -2229,6 +2229,20 @@ canvas {
     </div>
   </div>
 
+  
+  <div class="modal-backdrop hidden" id="ai-fs-modal" style="z-index:2500;">
+    <div class="modal-card" style="width:96vw;max-width:96vw;height:90vh;display:flex;flex-direction:column;">
+      <div class="modal-head" style="margin-bottom:10px;">
+        <h3 id="ai-fs-title" style="font-size:18px;">全螢幕圖表檢視</h3>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="pill-btn" id="ai-fs-dl-btn">↓ 下載大圖 PNG</button>
+          <button class="modal-close" id="ai-fs-close" style="font-size:20px;">✕</button>
+        </div>
+      </div>
+      <div class="canvas-wrap" style="flex:1;min-height:0;"><canvas id="cv-fs-canvas"></canvas></div>
+    </div>
+  </div>
+
   <div id="ai-chart-tooltip" class="chart-tooltip hidden"></div>
 </div>
 
@@ -5447,6 +5461,25 @@ window.StockEngine = (() => {
     return out;
   }
 
+
+  function ema(arr, period) {
+    const out = new Array(arr.length).fill(arr[0] || 0);
+    const k = 2 / (period + 1);
+    for (let i = 1; i < arr.length; i++) {
+      out[i] = arr[i] * k + out[i - 1] * (1 - k);
+    }
+    return out;
+  }
+
+  function macd(closes) {
+    const e12 = ema(closes, 12);
+    const e26 = ema(closes, 26);
+    const dif = closes.map((_, i) => e12[i] - e26[i]);
+    const dea = ema(dif, 9);
+    const hist = dif.map((d, i) => (d - dea[i]) * 2);
+    return { dif, dea, hist };
+  }
+
   function bollinger(closes, period = 20, mult = 2) {
     const mid = sma(closes, period);
     const upper = new Array(closes.length).fill(null);
@@ -5602,6 +5635,10 @@ window.StockEngine = (() => {
       "M 頭跌破": { dir: "bear", count: 0, win5: 0, ret5: 0, win10: 0, ret10: 0 },
       "頭肩底突破": { dir: "bull", count: 0, win5: 0, ret5: 0, win10: 0, ret10: 0 },
       "三角向上突破": { dir: "bull", count: 0, win5: 0, ret5: 0, win10: 0, ret10: 0 },
+      "紅綠紅夯土": { dir: "bull", count: 0, win5: 0, ret5: 0, win10: 0, ret10: 0 },
+      "上升三角突破": { dir: "bull", count: 0, win5: 0, ret5: 0, win10: 0, ret10: 0 },
+      "下跌三角跌破": { dir: "bear", count: 0, win5: 0, ret5: 0, win10: 0, ret10: 0 },
+      "三尊頭跌破": { dir: "bear", count: 0, win5: 0, ret5: 0, win10: 0, ret10: 0 },
     };
 
     const record = (idx, name) => {
@@ -5646,6 +5683,36 @@ window.StockEngine = (() => {
       if (p0.close > p0.open && body1 < body2 * 0.5 && p2.close < p2.open && p2.close < (p0.open + p0.close) / 2) {
         record(i, "夜星");
       }
+
+      // 紅綠紅 (兩陽夾一陰) 夯土買點
+      if (p0.close > p0.open && p1.close < p1.open && p2.close > p2.open && p2.close > p1.open && p2.volume > p1.volume) {
+        record(i, "紅綠紅夯土");
+      }
+      // 上升三角形 & 下跌三角形 & 三尊頭
+      if (i >= 24) {
+        const w24 = prices.slice(i - 24, i);
+        const h1 = Math.max(...w24.slice(0, 12).map(x => x.high));
+        const h2 = Math.max(...w24.slice(12, 24).map(x => x.high));
+        const l1 = Math.min(...w24.slice(0, 12).map(x => x.low));
+        const l2 = Math.min(...w24.slice(12, 24).map(x => x.low));
+        if (Math.abs(h1 - h2) / h1 < 0.025 && l2 > l1 * 1.02 && p2.close > Math.max(h1, h2) && p1.close <= Math.max(h1, h2)) {
+          record(i, "上升三角突破");
+        }
+        if (Math.abs(l1 - l2) / l1 < 0.025 && h2 < h1 * 0.98 && p2.close < Math.min(l1, l2) && p1.close >= Math.min(l1, l2)) {
+          record(i, "下跌三角跌破");
+        }
+      }
+      if (i >= 30) {
+        const w30 = prices.slice(i - 30, i);
+        const lh = Math.max(...w30.slice(0, 10).map(x => x.high));
+        const hh = Math.max(...w30.slice(10, 20).map(x => x.high));
+        const rh = Math.max(...w30.slice(20, 30).map(x => x.high));
+        const neck = Math.min(...w30.slice(8, 24).map(x => x.low));
+        if (hh > lh * 1.02 && hh > rh * 1.02 && Math.abs(lh - rh) / lh < 0.04 && p2.close < neck && p1.close >= neck) {
+          record(i, "三尊頭跌破");
+        }
+      }
+
 
       // 真實波段幾何型態辨識 (基於前後視窗高低點與頸線突破)
       if (i >= 20) {
@@ -5709,6 +5776,10 @@ window.StockEngine = (() => {
     const ma10 = sma(closes, 10);
     const ma20 = sma(closes, 20);
     const ma60 = sma(closes, 60);
+    const ma120 = sma(closes, 120);
+    const ma240 = sma(closes, 240);
+    const dmiObj = dmi(prices, 14);
+    const macdObj = macd(closes);
     const bb = bollinger(closes, 20, 2);
     const atrArr = atr(prices, 14);
     const rsiArr = rsi(closes, 14);
@@ -5854,7 +5925,65 @@ window.StockEngine = (() => {
       }
     }
 
+
+    // === 講義實戰 5 大法則自動檢核 ===
+    const isETF = /^00/.test(data.symbol || "");
+    const adxVal = +(dmiObj.adx[n - 1] || 20).toFixed(1);
+    const pdiVal = +(dmiObj.pdi[n - 1] || 20).toFixed(1);
+    const mdiVal = +(dmiObj.mdi[n - 1] || 20).toFixed(1);
+    const adxPrev = dmiObj.adx[Math.max(0, n - 4)] || adxVal;
+    const adxRising = adxVal > adxPrev;
+    const adxStatus = adxVal < 25 ? "盤整震盪 (防假訊號)" : adxVal >= 45 ? "極強趨勢 (留意過熱)" : (pdiVal > mdiVal ? "多方趨勢成形" : "空方趨勢成形");
+
+    // 1. 三日表態原則 (是否跌破月線超過3天)
+    let belowMa20Days = 0;
+    for (let i = n - 1; i >= Math.max(0, n - 10); i--) {
+      if (ma20[i] && closes[i] < ma20[i]) belowMa20Days++;
+      else break;
+    }
+    const threeDayRule = belowMa20Days === 0 ? "站穩月線之上" : belowMa20Days <= 3 ? `跌破月線第 ${belowMa20Days} 天 (觀察站回)` : `跌破月線已 ${belowMa20Days} 天 (棄守警訊)`;
+
+    // 2. 手掌展開法 (5/10/20 多頭發散 vs 5日線轉負斜率)
+    const ma5Slope = ma5[n - 1] && ma5[n - 3] ? ma5[n - 1] - ma5[n - 3] : 0;
+    const handSpread = (ma5[n - 1] > ma10[n - 1] && ma10[n - 1] > ma20[n - 1] && ma5Slope > 0)
+      ? "手掌微笑展開 (多頭發散)"
+      : (ma5Slope < 0 && ma5[n - 1] < ma10[n - 1]) ? "5日線負斜率下彎 (減碼訊號)" : "均線糾結整理";
+
+    // 3. 季線 (60日) 斜率翻正/下彎
+    const ma60Slope = ma60[n - 1] && ma60[n - 6] ? ma60[n - 1] - ma60[n - 6] : 0;
+    const quarterTrend = ma60Slope >= 0 ? "季線翻正向上 (中線安全)" : "季線下彎 (防2~3月修正)";
+
+    // 4. 量價四象限
+    const p5Chg = closes[n - 1] - closes[Math.max(0, n - 6)];
+    const v5Now = prices.slice(-5).reduce((s, x) => s + x.volume, 0) / 5;
+    const v5Prev = prices.slice(-10, -5).reduce((s, x) => s + x.volume, 0) / 5 || v5Now;
+    const volUp = v5Now >= v5Prev;
+    const vpQuadrant = p5Chg >= 0
+      ? (volUp ? "價漲量增 (續漲動能)" : "價漲量縮 (反彈難持久)")
+      : (volUp ? "價跌量增 (賣壓續跌)" : "價跌量縮 (賣壓竭盡止跌)");
+
+    // 5. MACD 紅柱連3擴張 + RSI > 50 共振 & 週 OBV
+    const h = macdObj.hist;
+    const macdResonance = (n >= 4 && h[n - 1] > 0 && h[n - 1] > h[n - 2] && h[n - 2] > h[n - 3] && lastRsi > 50)
+      ? "MACD紅柱連3+RSI>50 共振" : "尚未觸發共振";
+    const weekBars = aggregatePeriod(prices, "week");
+    const wObv = obv(weekBars);
+    const weekObvUp = wObv.length >= 3 && wObv[wObv.length - 1] > wObv[wObv.length - 2] && wObv[wObv.length - 2] > wObv[wObv.length - 3];
+
+    // 6. 防鈍化與高檔警訊
+    const kNow = kdObj.k[n - 1] || 50;
+    const antiDullWarn = (p5Chg < 0 && adxVal >= 25 && mdiVal > pdiVal && kNow < 25)
+      ? "⚠ 空頭ADX>25：防KD低檔鈍化勿摸底"
+      : (kNow >= 90 && volUp) ? "⚠ 高檔過熱警訊 (K≥90+量增)" : "無鈍化/過熱警訊";
+
+    const lectureRules = {
+      isETF, adxVal, pdiVal, mdiVal, adxRising, adxStatus,
+      threeDayRule, belowMa20Days, handSpread, quarterTrend,
+      vpQuadrant, macdResonance, weekObvUp, antiDullWarn
+    };
+
     return {
+      ma120, ma240, dmiObj, macdObj, lectureRules,
       backtestHitRate,
       retailSentiment,
       completeness: data.completeness || 100,
@@ -5921,6 +6050,8 @@ window.StockEngine = (() => {
 
   return {
     sma,
+    ema,
+    macd,
     bollinger,
     atr,
     obv,
@@ -6079,6 +6210,10 @@ window.StockCharts = (() => {
         { arr: analysis.ma20, color: "#fb7185", dash: [] },
         { arr: analysis.ma60, color: "#cbd5e1", dash: [3, 3] },
       ];
+      if (options.showLongMA && analysis.ma120 && analysis.ma240) {
+        maCfg.push({ arr: analysis.ma120, color: "#38bdf8", dash: [5, 3] });
+        maCfg.push({ arr: analysis.ma240, color: "#f59e0b", dash: [2, 2] });
+      }
       maCfg.forEach(m => {
         const pts = slice.map((_, i) => {
           const val = m.arr[offset + i];
@@ -6182,8 +6317,22 @@ window.StockCharts = (() => {
         label = `OBV 能量潮指標`;
       } else if (options.subIndicator === "DMI") {
         const dmiObj = StockEngine.dmi(prices);
-        vals = slice.map((_, i) => dmiObj.pdi[offset + i]);
-        label = `DMI 趨向指標 (+DI / -DI / ADX)`;
+        vals = slice.map((_, i) => dmiObj.adx[offset + i]);
+        label = `DMI 動向指標 ADX=${(dmiObj.adx.at(-1)||0).toFixed(1)} (+DI:${(dmiObj.pdi.at(-1)||0).toFixed(1)} / -DI:${(dmiObj.mdi.at(-1)||0).toFixed(1)})`;
+      } else if (options.subIndicator === "MACD" && analysis.macdObj) {
+        vals = slice.map((_, i) => analysis.macdObj.hist[offset + i] || 0);
+        label = `MACD 柱狀 (紅柱連3擴張 + RSI>50 共振判斷)`;
+      } else if (options.subIndicator === "REV" && options.revenues) {
+        const revMap = new Map(options.revenues.map(r => [r.ym.replace("/", "-"), r.yoy]));
+        vals = slice.map(p => {
+          const ym = p.date.slice(0, 7);
+          return revMap.get(ym) ?? (options.revenues.at(-1)?.yoy || 0);
+        });
+        label = `月營收年增率 (%) 對照副圖`;
+      } else if (options.subIndicator === "PER" && options.perHistory) {
+        const perMap = new Map(options.perHistory.map(r => [r.date, r.pe]));
+        vals = slice.map(p => perMap.get(p.date) ?? (options.perHistory.at(-1)?.pe || 18));
+        label = `本益比 (PE) 評價對照副圖`;
       } else {
         vals = slice.map((p, i) => {
           const m = analysis.ma20[offset + i] || p.close;
@@ -6794,8 +6943,183 @@ window.StockCharts = (() => {
     drawLine(ctx, toPts(n2), "#f59e0b", 2.0);
   }
 
+
+  function drawCorrMatrix(canvas, nodes, retsMap, height = 260) {
+    const { ctx, w, h } = setupCanvas(canvas, height);
+    const c = themeColors();
+    const list = nodes.slice(0, 7);
+    const m = list.length;
+    if (m < 2) return;
+    const padL = 62, padT = 28, padR = 10, padB = 10;
+    const cellW = (w - padL - padR) / m;
+    const cellH = (h - padT - padB) / m;
+
+    const calcPairCorr = (a, b) => {
+      if (!a || !b) return 0;
+      const len = Math.min(a.length, b.length);
+      if (len < 5) return 0;
+      const sa = a.slice(-len), sb = b.slice(-len);
+      const ma = sa.reduce((x, y) => x + y, 0) / len;
+      const mb = sb.reduce((x, y) => x + y, 0) / len;
+      let num = 0, da = 0, db = 0;
+      for (let i = 0; i < len; i++) {
+        num += (sa[i] - ma) * (sb[i] - mb);
+        da += Math.pow(sa[i] - ma, 2);
+        db += Math.pow(sb[i] - mb, 2);
+      }
+      return (da && db) ? +(num / Math.sqrt(da * db)).toFixed(2) : 0;
+    };
+
+    ctx.font = "11px 'Microsoft JhengHei', sans-serif";
+    for (let i = 0; i < m; i++) {
+      ctx.fillStyle = c.sub;
+      ctx.textAlign = "right";
+      ctx.fillText(list[i].name.slice(0, 4), padL - 6, padT + i * cellH + cellH / 2 + 4);
+      ctx.textAlign = "center";
+      ctx.fillText(list[i].name.slice(0, 4), padL + i * cellW + cellW / 2, padT - 8);
+
+      for (let j = 0; j < m; j++) {
+        const val = i === j ? 1.0 : calcPairCorr(retsMap[list[i].symbol], retsMap[list[j].symbol]);
+        const alpha = Math.min(0.85, Math.abs(val) * 0.85 + 0.1);
+        ctx.fillStyle = val >= 0 ? `rgba(239, 68, 68, ${alpha})` : `rgba(59, 130, 246, ${alpha})`;
+        const x = padL + j * cellW + 1;
+        const y = padT + i * cellH + 1;
+        ctx.fillRect(x, y, cellW - 2, cellH - 2);
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 11px sans-serif";
+        ctx.fillText(val.toFixed(2), x + (cellW - 2) / 2, y + (cellH - 2) / 2 + 4);
+      }
+    }
+  }
+
+  function drawRRG(canvas, nodes, height = 260) {
+    const { ctx, w, h } = setupCanvas(canvas, height);
+    const c = themeColors();
+    const padL = 36, padR = 16, padT = 18, padB = 26;
+    const pw = w - padL - padR, ph = h - padT - padB;
+    const cx = padL + pw / 2, cy = padT + ph / 2;
+
+    // 四象限背景
+    ctx.fillStyle = "rgba(34, 197, 94, 0.10)"; ctx.fillRect(cx, padT, pw / 2, ph / 2); // Leading
+    ctx.fillStyle = "rgba(250, 204, 21, 0.10)"; ctx.fillRect(cx, cy, pw / 2, ph / 2);   // Weakening
+    ctx.fillStyle = "rgba(239, 68, 68, 0.10)"; ctx.fillRect(padL, cy, pw / 2, ph / 2);  // Lagging
+    ctx.fillStyle = "rgba(56, 189, 248, 0.10)"; ctx.fillRect(padL, padT, pw / 2, ph / 2); // Improving
+
+    ctx.strokeStyle = "rgba(148, 163, 255, 0.35)";
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + ph); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padL, cy); ctx.lineTo(padL + pw, cy); ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.font = "bold 11px 'Microsoft JhengHei', sans-serif";
+    ctx.fillStyle = "#4ade80"; ctx.textAlign = "right"; ctx.fillText("領先 Leading", padL + pw - 6, padT + 14);
+    ctx.fillStyle = "#facc15"; ctx.fillText("轉弱 Weakening", padL + pw - 6, padT + ph - 6);
+    ctx.fillStyle = "#38bdf8"; ctx.textAlign = "left"; ctx.fillText("改善 Improving", padL + 6, padT + 14);
+    ctx.fillStyle = "#fb7185"; ctx.fillText("落後 Lagging", padL + 6, padT + ph - 6);
+
+    const med60 = nodes.reduce((s, n) => s + n.ret_60d, 0) / Math.max(1, nodes.length);
+    const med20 = nodes.reduce((s, n) => s + n.ret_20d, 0) / Math.max(1, nodes.length);
+
+    nodes.slice(0, 12).forEach(n => {
+      const rx = Math.max(-25, Math.min(25, n.ret_60d - med60));
+      const ry = Math.max(-20, Math.min(20, (n.ret_20d - med20) - (n.ret_60d - med60) * 0.3));
+      const x = cx + (rx / 25) * (pw * 0.44);
+      const y = cy - (ry / 20) * (ph * 0.44);
+      ctx.fillStyle = n.is_center ? "#facc15" : (rx >= 0 && ry >= 0 ? "#4ade80" : rx < 0 && ry < 0 ? "#fb7185" : "#38bdf8");
+      ctx.beginPath(); ctx.arc(x, y, n.is_center ? 7 : 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = n.is_center ? "#fef08a" : c.text;
+      ctx.font = n.is_center ? "bold 12px 'Microsoft JhengHei', sans-serif" : "11px 'Microsoft JhengHei', sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(n.name, x, y - 9);
+    });
+  }
+
+  function drawVolumeProfile(canvas, prices, height = 220) {
+    const { ctx, w, h } = setupCanvas(canvas, height);
+    const c = themeColors();
+    const sub = prices.slice(-90);
+    const padL = 52, padR = 16, padT = 14, padB = 18;
+    const pw = w - padL - padR, ph = h - padT - padB;
+    const maxP = Math.max(...sub.map(p => p.high));
+    const minP = Math.min(...sub.map(p => p.low));
+    const bins = 16;
+    const step = (maxP - minP) / bins || 1;
+    const volBins = Array.from({ length: bins }, () => ({ bull: 0, bear: 0 }));
+
+    sub.forEach(p => {
+      const idx = Math.min(bins - 1, Math.max(0, Math.floor((p.close - minP) / step)));
+      if (p.close >= p.open) volBins[idx].bull += p.volume;
+      else volBins[idx].bear += p.volume;
+    });
+
+    const maxBin = Math.max(...volBins.map(b => b.bull + b.bear), 1);
+    let pocIdx = 0, pocVol = 0;
+    volBins.forEach((b, i) => { if (b.bull + b.bear > pocVol) { pocVol = b.bull + b.bear; pocIdx = i; } });
+
+    const bh = ph / bins - 2;
+    volBins.forEach((b, i) => {
+      const y = padT + ph - (i + 1) * (ph / bins) + 1;
+      const bwBull = (b.bull / maxBin) * pw;
+      const bwBear = (b.bear / maxBin) * pw;
+      ctx.fillStyle = "rgba(251, 113, 133, 0.78)";
+      ctx.fillRect(padL, y, bwBull, bh);
+      ctx.fillStyle = "rgba(74, 222, 128, 0.78)";
+      ctx.fillRect(padL + bwBull, y, bwBear, bh);
+      if (i % 3 === 0 || i === pocIdx) {
+        ctx.fillStyle = i === pocIdx ? "#facc15" : c.muted;
+        ctx.font = i === pocIdx ? "bold 11px sans-serif" : "11px sans-serif";
+        ctx.textAlign = "right";
+        ctx.fillText((minP + (i + 0.5) * step).toFixed(1), padL - 6, y + bh / 2 + 4);
+      }
+      if (i === pocIdx) {
+        ctx.strokeStyle = "#facc15";
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(padL, y, bwBull + bwBear, bh);
+      }
+    });
+    const pocPrice = (minP + (pocIdx + 0.5) * step).toFixed(1);
+    ctx.fillStyle = "#facc15";
+    ctx.font = "bold 11px 'Microsoft JhengHei', sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText(`POC 最大成交帶: ${pocPrice}`, w - padR, padT + 12);
+  }
+
+  function drawEquityCurve(canvas, eqArr, bhArr, dates, height = 190) {
+    const { ctx, w, h } = setupCanvas(canvas, height);
+    const c = themeColors();
+    const padL = 44, padR = 14, padT = 18, padB = 24;
+    const pw = w - padL - padR, ph = h - padT - padB;
+    const all = [...eqArr, ...bhArr];
+    const mx = Math.max(...all) * 1.03, mn = Math.min(...all) * 0.97;
+    const toPts = arr => arr.map((v, i) => ({
+      x: padL + (i / Math.max(1, arr.length - 1)) * pw,
+      y: padT + ((mx - v) / Math.max(0.1, mx - mn)) * ph,
+    }));
+
+    ctx.strokeStyle = c.grid;
+    ctx.fillStyle = c.muted;
+    ctx.font = "11px sans-serif";
+    ctx.textAlign = "right";
+    [mn, (mn + mx) / 2, mx].forEach(v => {
+      const y = padT + ((mx - v) / Math.max(0.1, mx - mn)) * ph;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+      ctx.fillText(v.toFixed(0), padL - 6, y + 4);
+    });
+
+    drawLine(ctx, toPts(bhArr), "#94a3b8", 1.5, [4, 4]);
+    drawLine(ctx, toPts(eqArr), "#facc15", 2.2);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#facc15"; ctx.fillText("■ 策略淨值 (初始=100)", padL + 8, padT + 12);
+    ctx.fillStyle = "#94a3b8"; ctx.fillText("┅ 買進持有基準", padL + 150, padT + 12);
+  }
+
   return {
     drawMainKline,
+    drawCorrMatrix,
+    drawRRG,
+    drawVolumeProfile,
+    drawEquityCurve,
     drawRadar,
     drawForecastScatter,
     drawPriceStructureArea,
@@ -7251,6 +7575,7 @@ window.LiveTaiwanStock = (() => {
     klineMA: true,
     klineBB: true,
     klinePatterns: true,
+    klineLongMA: true,
     klineSub: "ATR",
     drawTool: null, // trend | hline | fib
     drawings: {},
@@ -7277,9 +7602,70 @@ window.LiveTaiwanStock = (() => {
           <span class="card-title">${title}</span>
           ${sub ? `<span class="card-sub">| ${sub}</span>` : ""}
         </div>
-        ${canvasId ? `<button class="card-dl-btn" onclick="window.__dlCanvas('${canvasId}','${title}')" title="下載此圖表 PNG">↓</button>` : ""}
+        ${canvasId ? `<div style="display:flex;gap:4px;"><button class="card-dl-btn" onclick="window.__fsCanvas('${canvasId}','${title}')" title="全螢幕放大檢視">⛶</button><button class="card-dl-btn" onclick="window.__dlCanvas('${canvasId}','${title}')" title="下載此圖表 PNG">↓</button></div>` : ""}
       </div>`;
   }
+
+
+  window.__fsCanvas = (id, title) => {
+    const modal = $("ai-fs-modal");
+    $("ai-fs-title").textContent = `${state.symbol} ${state.data?.name || ""} — ${title} (全螢幕檢視)`;
+    modal.classList.remove("hidden");
+    const cv = $("cv-fs-canvas");
+    const h = Math.max(380, window.innerHeight * 0.76);
+    const d = state.data, a = state.analysis;
+
+    setTimeout(() => {
+      if (id === "cv-main-kline") {
+        StockCharts.drawMainKline(cv, d.prices, a, { count: 120, showLevels: true, showLongMA: true, height: h });
+        attachKlineTooltip(cv);
+      } else if (id === "cv-wb-kline") {
+        const aggP = StockEngine.aggregatePeriod(d.prices, state.klinePeriod);
+        const aggA = StockEngine.analyzeStock({ ...d, prices: aggP });
+        const pat = StockEngine.detectPatterns(aggP);
+        StockCharts.drawMainKline(cv, aggP, aggA, {
+          height: h, count: state.klineCount, showMA: state.klineMA, showBB: state.klineBB,
+          showPatterns: state.klinePatterns, showLongMA: state.klineLongMA,
+          revenues: d.revenues, perHistory: d.per_history, patterns: pat.events,
+          subIndicator: state.klineSub, drawings: state.drawings[state.symbol]
+        });
+        attachKlineTooltip(cv);
+      } else if (id === "cv-star-net" && state.industryData) {
+        StockCharts.drawIndustryStar(cv, state.industryData, state.industryPeriod, h);
+      } else if (id === "cv-ind-rrg" && state.industryData) {
+        StockCharts.drawRRG(cv, state.industryData.nodes, h);
+      } else if (id === "cv-f-rev") {
+        StockCharts.drawMonthlyRevenue(cv, d.revenues, h);
+      } else if (id === "cv-f-river") {
+        StockCharts.drawRiverChart(cv, d.per_history, h);
+      } else if (id === "cv-f-div") {
+        StockCharts.drawDividendChart(cv, d.dividends, h);
+      } else if (id === "cv-f-for") {
+        StockCharts.drawForeignShareChart(cv, d.foreign_history, h);
+      } else if (id === "cv-vp") {
+        StockCharts.drawVolumeProfile(cv, d.prices, h);
+      } else if (id === "cv-inst-bar") {
+        StockCharts.drawInstitutionalBar(cv, d.institutional, h);
+      } else if (id === "cv-forecast") {
+        StockCharts.drawForecastScatter(cv, d.prices, a.forecast, h);
+      } else if (id === "cv-price-struct") {
+        StockCharts.drawPriceStructureArea(cv, d.prices, h);
+      } else {
+        // 通用備援：直接將原 canvas 影像高清等比放大繪製
+        const src = document.getElementById(id);
+        if (src) {
+          const ctx = cv.getContext("2d");
+          const w = cv.parentElement.clientWidth;
+          cv.width = w; cv.height = h;
+          cv.style.width = w + "px"; cv.style.height = h + "px";
+          ctx.drawImage(src, 0, 0, w, h);
+        }
+      }
+    }, 30);
+
+    $("ai-fs-close").onclick = () => modal.classList.add("hidden");
+    $("ai-fs-dl-btn").onclick = () => window.__dlCanvas("cv-fs-canvas", title + "_全螢幕");
+  };
 
   window.__dlCanvas = (id, title) => {
     const cv = document.getElementById(id);
@@ -7418,6 +7804,7 @@ window.LiveTaiwanStock = (() => {
             <div class="kv-row"><span class="kv-k">籌碼結構</span><span class="kv-v ${a.scores.chip >= 55 ? "c-up" : "c-down"}">${a.chipLabel}</span></div>
             <div class="kv-row"><span class="kv-k">隔日沖風險</span><span class="kv-v">${a.risk.dayTradeRisk}%</span></div>
             <div class="kv-row"><span class="kv-k">籌碼健康度</span><span class="kv-v c-down">${a.scores.chip}分 (${a.chipLabel})</span></div>
+            <div class="kv-row"><span class="kv-k">DMI (ADX)</span><span class="kv-v c-warn">${a.lectureRules.adxVal} (${a.lectureRules.adxVal >= 25 ? "趨勢" : "盤整"})</span></div>
             <div class="kv-row"><span class="kv-k">支撐參考</span><span class="kv-v c-info">${a.low60.toFixed(2)}</span></div>
           </div>
         </div>
@@ -7511,6 +7898,25 @@ window.LiveTaiwanStock = (() => {
       </div>
     `;
 
+    el.insertAdjacentHTML("beforeend", `
+      <div class="card" style="margin-top:10px;">
+        ${cardHead("09B", "實戰技術法則自動檢核", `${a.lectureRules.isETF ? "ETF 均線與小紅量模式" : "個股量價 × DMI × 均線紀律"}`, "")}
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;">
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-k">DMI 動向判讀</span><span class="kv-v c-warn">${a.lectureRules.adxStatus} (+DI:${a.lectureRules.pdiVal} / -DI:${a.lectureRules.mdiVal})</span></div>
+            <div class="kv-row"><span class="kv-k">三日表態原則</span><span class="kv-v ${a.lectureRules.belowMa20Days > 3 ? "c-down" : "c-up"}">${a.lectureRules.threeDayRule}</span></div>
+          </div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-k">手掌展開法</span><span class="kv-v">${a.lectureRules.handSpread}</span></div>
+            <div class="kv-row"><span class="kv-k">季線(60日)斜率</span><span class="kv-v ${a.lectureRules.quarterTrend.includes("翻正") ? "c-up" : "c-down"}">${a.lectureRules.quarterTrend}</span></div>
+          </div>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-k">量價四象限</span><span class="kv-v c-info">${a.lectureRules.vpQuadrant}</span></div>
+            <div class="kv-row"><span class="kv-k">週OBV / 防鈍化</span><span class="kv-v">${a.lectureRules.weekObvUp ? "週OBV連2週↑" : "週OBV整理"} · ${a.lectureRules.antiDullWarn}</span></div>
+          </div>
+        </div>
+      </div>
+`);
     const kCanvas = $("cv-main-kline");
     StockCharts.drawMainKline(kCanvas, d.prices, a, { count: 75, showLevels: true, height: 220 });
     attachKlineTooltip(kCanvas);
@@ -7690,12 +8096,14 @@ window.LiveTaiwanStock = (() => {
               <button class="seg-btn ${state.klineMA ? "active" : ""}" id="wb-tog-ma">均線</button>
               <button class="seg-btn ${state.klineBB ? "active" : ""}" id="wb-tog-bb">布林通道</button>
               <button class="seg-btn ${state.klinePatterns ? "active" : ""}" id="wb-tog-pat">型態辨識</button>
+              <button class="seg-btn ${state.klineLongMA ? "active" : ""}" id="wb-tog-longma">半年/年線</button>
             </div>
             <div class="seg-group">
               <span class="seg-label">副圖</span>
-              ${["ATR", "OBV", "DMI", "BIAS"].map(sub => `
-                <button class="seg-btn ${state.klineSub === sub ? "active" : ""}" data-ksub="${sub}">${sub === "BIAS" ? "乖離率" : sub}</button>
-              `).join("")}
+              ${["ATR", "OBV", "DMI", "MACD", "BIAS", "REV", "PER"].map(sub => {
+                const nm = { BIAS: "乖離率", REV: "月營收", PER: "本益比" }[sub] || sub;
+                return `<button class="seg-btn ${state.klineSub === sub ? "active" : ""}" data-ksub="${sub}">${nm}</button>`;
+              }).join("")}
             </div>
           </div>
 
@@ -7718,7 +8126,8 @@ window.LiveTaiwanStock = (() => {
         <div class="card">
           ${cardHead("40", "型態回測", "出現後 5 / 10 日勝率", "")}
           <div style="overflow-x:auto;max-height:430px;overflow-y:auto;">
-            <table class="data-table">
+            <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
+        <table class="data-table">
               <thead>
                 <tr><th>型態</th><th>次數</th><th>5日勝率</th><th>5日均報</th><th>10日勝率</th></tr>
               </thead>
@@ -7747,6 +8156,9 @@ window.LiveTaiwanStock = (() => {
       showMA: state.klineMA,
       showBB: state.klineBB,
       showPatterns: state.klinePatterns,
+      showLongMA: state.klineLongMA,
+      revenues: d.revenues,
+      perHistory: d.per_history,
       patterns: patRes.events,
       subIndicator: state.klineSub,
       drawings: state.drawings[state.symbol],
@@ -7761,6 +8173,7 @@ window.LiveTaiwanStock = (() => {
     $("wb-tog-ma").onclick = () => { state.klineMA = !state.klineMA; renderKlineWorkbench(el); };
     $("wb-tog-bb").onclick = () => { state.klineBB = !state.klineBB; renderKlineWorkbench(el); };
     $("wb-tog-pat").onclick = () => { state.klinePatterns = !state.klinePatterns; renderKlineWorkbench(el); };
+    $("wb-tog-longma").onclick = () => { state.klineLongMA = !state.klineLongMA; renderKlineWorkbench(el); };
 
     el.querySelectorAll("[data-dtool]").forEach(b => b.onclick = () => {
       state.drawTool = state.drawTool === b.dataset.dtool ? null : b.dataset.dtool;
@@ -7778,12 +8191,21 @@ window.LiveTaiwanStock = (() => {
     };
   }
 
+  function snapToClose(canvas, x, y) {
+    const meta = canvas._chartMeta;
+    if (!meta || !meta.slice.length) return { x, y };
+    const plotW = canvas.clientWidth - meta.padL - meta.padR;
+    const idx = Math.max(0, Math.min(meta.slice.length - 1, Math.round(((x - meta.padL) / plotW) * meta.slice.length - 0.5)));
+    return { x: meta.idxToX(idx), y: meta.pToY(meta.slice[idx].close) };
+  }
+
   function attachDrawingHandler(canvas, redraw) {
     let startPt = null;
     canvas.addEventListener("mousedown", e => {
       if (!state.drawTool) return;
       const rect = canvas.getBoundingClientRect();
-      startPt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      const rawPt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      startPt = state.drawTool === "trend" ? snapToClose(canvas, rawPt.x, rawPt.y) : rawPt;
       if (state.drawTool === "hline") {
         state.drawings[state.symbol].push({ type: "hline", x1: 0, y1: startPt.y, x2: rect.width, y2: startPt.y });
         localStorage.setItem(`draw_${state.symbol}`, JSON.stringify(state.drawings[state.symbol]));
@@ -7794,7 +8216,8 @@ window.LiveTaiwanStock = (() => {
     canvas.addEventListener("mouseup", e => {
       if (!state.drawTool || !startPt || state.drawTool === "hline") return;
       const rect = canvas.getBoundingClientRect();
-      const endPt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      const rawEnd = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      const endPt = state.drawTool === "trend" ? snapToClose(canvas, rawEnd.x, rawEnd.y) : rawEnd;
       state.drawings[state.symbol].push({ type: state.drawTool, x1: startPt.x, y1: startPt.y, x2: endPt.x, y2: endPt.y });
       localStorage.setItem(`draw_${state.symbol}`, JSON.stringify(state.drawings[state.symbol]));
       startPt = null;
@@ -7940,6 +8363,7 @@ window.LiveTaiwanStock = (() => {
         <div class="kv-row"><span class="kv-k">與同業平均相關</span><span class="kv-v">${avgCorr}</span></div>
       </div>
       <div style="max-height:200px;overflow-y:auto;">
+        <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
         <table class="data-table">
           <thead><tr><th>個股</th><th>今日</th><th>20日</th><th>60日</th><th>相關</th></tr></thead>
           <tbody>
@@ -7963,10 +8387,32 @@ window.LiveTaiwanStock = (() => {
 
   // 6. 產業比較
   async function renderIndustryCompare(el) {
+    el.innerHTML = `<div class="card" style="padding:24px;text-align:center;">正在計算同產業相關係數矩陣與 RRG 輪動軌跡...</div>`;
     const net = await fetchLiveIndustryNetwork(state.symbol, 20);
+    state.industryData = net;
+    const retsMap = {};
+    await Promise.allSettled(net.nodes.slice(0, 7).map(async n => {
+      const sd = await LiveTaiwanStock.fetchFullStockData(n.symbol, state.token);
+      const sub = sd.prices.slice(-61);
+      const arr = [];
+      for (let i = 1; i < sub.length; i++) arr.push((sub[i].close - sub[i - 1].close) / sub[i - 1].close);
+      retsMap[n.symbol] = arr;
+    }));
+
     el.innerHTML = `
+      <div class="grid-2col" style="margin-bottom:10px;">
+        <div class="card">
+          ${cardHead("21", "產業相關係數熱力矩陣", `${net.industry} 近60日報酬相關性`, "cv-ind-corr")}
+          <canvas id="cv-ind-corr"></canvas>
+        </div>
+        <div class="card">
+          ${cardHead("22", "RRG 相對輪動象限圖", "RS相對強弱 × 相對動能", "cv-ind-rrg")}
+          <canvas id="cv-ind-rrg"></canvas>
+        </div>
+      </div>
       <div class="card">
-        ${cardHead("20", "產業比較矩陣", `${net.industry} 同業績效與成交值排行`, "")}
+        ${cardHead("23", "產業比較矩陣", `${net.industry} 同業績效與成交值排行`, "")}
+        <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
         <table class="data-table">
           <thead><tr><th>代號</th><th>名稱</th><th>今日漲跌</th><th>20日漲跌</th><th>60日漲跌</th><th>成交值(億)</th><th>相關係數</th><th>操作</th></tr></thead>
           <tbody>
@@ -7985,6 +8431,8 @@ window.LiveTaiwanStock = (() => {
         </table>
       </div>
     `;
+    StockCharts.drawCorrMatrix($("cv-ind-corr"), net.nodes, retsMap, 260);
+    StockCharts.drawRRG($("cv-ind-rrg"), net.nodes, 260);
   }
 
   // 7. 基本面 (對應 IMG_6345)
@@ -8114,10 +8562,62 @@ window.LiveTaiwanStock = (() => {
   // 9. 籌碼風險
   function renderChipRisk(el) {
     const d = state.data;
+    const prices = d.prices;
     const recent = d.margin.slice(-15).reverse();
+
+    // 歷史模擬法計算 VaR 95% / 99%
+    const rets = [];
+    for (let i = 1; i < prices.length; i++) {
+      rets.push(((prices[i].close - prices[i - 1].close) / prices[i - 1].close) * 100);
+    }
+    const sortedRets = [...rets].sort((a, b) => a - b);
+    const var95 = sortedRets.length ? sortedRets[Math.floor(sortedRets.length * 0.05)].toFixed(2) : "0.00";
+    const var99 = sortedRets.length ? sortedRets[Math.floor(sortedRets.length * 0.01)].toFixed(2) : "0.00";
+    const maxGain = sortedRets.length ? sortedRets[sortedRets.length - 1].toFixed(2) : "0.00";
+
+    // 近 12 個月真實月度報酬熱力格
+    const byMonth = {};
+    prices.forEach((p, i) => {
+      if (i === 0) return;
+      const ym = p.date.slice(0, 7);
+      if (!byMonth[ym]) byMonth[ym] = { start: prices[i - 1].close, end: p.close };
+      byMonth[ym].end = p.close;
+    });
+    const monthCells = Object.keys(byMonth).slice(-12).map(ym => {
+      const r = (((byMonth[ym].end - byMonth[ym].start) / byMonth[ym].start) * 100).toFixed(1);
+      return { ym, r: parseFloat(r) };
+    });
+
     el.innerHTML = `
+      <div class="grid-3col" style="margin-bottom:10px;">
+        <div class="card">
+          ${cardHead("28", "Volume Profile 價量分佈", "近90日支撐壓力帶 (POC)", "cv-vp")}
+          <canvas id="cv-vp"></canvas>
+        </div>
+        <div class="card">
+          ${cardHead("30", "VaR 風險值 (歷史模擬法)", "近260日單日極端風險", "")}
+          <div class="kv-list" style="margin-top:8px;">
+            <div class="kv-row"><span class="kv-k">95% 單日風險值 (VaR)</span><span class="kv-v c-down">${var95}%</span></div>
+            <div class="kv-row"><span class="kv-k">99% 單日極端風險 (VaR)</span><span class="kv-v c-down">${var99}%</span></div>
+            <div class="kv-row"><span class="kv-k">歷史單日最大漲幅</span><span class="kv-v c-up">+${maxGain}%</span></div>
+            <div class="kv-row"><span class="kv-k">ATR(14) 停損距離參考</span><span class="kv-v c-warn">${state.analysis.lastAtr} 元 (${state.analysis.atrPct}%)</span></div>
+          </div>
+        </div>
+        <div class="card">
+          ${cardHead("31", "季節性月度報酬熱力圖", "近12個月真實漲跌%", "")}
+          <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px;">
+            ${monthCells.map(m => `
+              <div style="padding:8px 4px;border-radius:10px;text-align:center;background:${m.r >= 0 ? "rgba(251,113,133,0.18)" : "rgba(74,222,128,0.16)"};border:1px solid ${m.r >= 0 ? "rgba(251,113,133,0.35)" : "rgba(74,222,128,0.35)"};">
+                <div style="font-size:11px;color:var(--text-secondary);">${m.ym.slice(2)}</div>
+                <div class="${m.r >= 0 ? "c-up" : "c-down"}" style="font-weight:800;font-size:13px;">${m.r >= 0 ? "+" : ""}${m.r}%</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
       <div class="card">
-        ${cardHead("31", "融資融券與資券變化", "近 15 日明細", "")}
+        ${cardHead("32", "融資融券與資券變化", "近 15 日明細", "")}
+        <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
         <table class="data-table">
           <thead><tr><th>日期</th><th>融資餘額(張)</th><th>融券餘額(張)</th><th>券資比</th><th>當沖張數</th></tr></thead>
           <tbody>
@@ -8134,21 +8634,62 @@ window.LiveTaiwanStock = (() => {
         </table>
       </div>
     `;
+    StockCharts.drawVolumeProfile($("cv-vp"), prices, 210);
   }
 
   // 10. AI 研判
   function renderAiJudge(el) {
     const a = state.analysis, d = state.data;
+    const savedGroq = localStorage.getItem("radar_groq_key") || "";
+    const buildLocalMd = () => `# ${d.symbol} ${d.name} AI 深度研判報告 (${a.last.date})
+- **收盤價**：${a.last.close}（${a.pct >= 0 ? "+" : ""}${a.pct}%）| 20日 VWAP：${a.vwap}
+- **綜合評分**：${a.scores.total} / 100（${a.scores.grade}）| 主力語意：**${a.mainBehavior}**
+- **技術位階**：壓力區 ${a.high60} · 支撐區 ${a.low60} · ATR(14)=${a.lastAtr} (${a.atrPct}%)
+- **法人動向**：近5日三大法人 ${a.inst5.toLocaleString()} 張 · 近20日 ${a.inst20.toLocaleString()} 張
+- **基本評價**：PE ${d.fundamentals.pe} 倍 · PB ${d.fundamentals.pb} 倍 · 殖利率 ${d.fundamentals.dy}% · 營收年增 ${d.fundamentals.rev_yoy}%
+- **操作風險**：短線風險指數 ${a.risk.riskIndex}%（${a.risk.level}）`;
+
     el.innerHTML = `
       <div class="card">
-        ${cardHead("32", "AI 綜合診斷報告書", `${d.symbol} ${d.name}`, "")}
-        <div style="font-size:14px;line-height:1.9;color:var(--text-primary);padding:8px;">
-          <p><b>一、價格結構與均線位階：</b>目前收盤價 <b>${a.last.close}</b>，位於 20 日均價 (${a.vwap}) ${a.last.close >= a.vwap ? "之上" : "之下"}。短線壓力區觀察 <b>${a.high60}</b>，下方支撐區參考 <b>${a.low60}</b>，真實波動幅度 ATR(14) 為 <b>${a.lastAtr}</b> (${a.atrPct}%)。</p>
-          <p><b>二、主力與三大法人動向：</b>近 5 日三大法人合計 <b>${a.inst5.toLocaleString()}</b> 張，近 20 日合計 <b>${a.inst20.toLocaleString()}</b> 張，AI 判讀主力行為為「<b>${a.mainBehavior}</b>」。</p>
-          <p><b>三、操作風險提示：</b>綜合評分 <b>${a.scores.total} / 100 (${a.scores.grade})</b>，短線風險指數 <b>${a.risk.riskIndex}% (${a.risk.level})</b>。建議設定嚴格停損點並分批佈局。</p>
+        ${cardHead("33", "Groq AI 深度研判報告", `${d.symbol} ${d.name} · 支援真實 LLM 或本地結構化引擎`, "")}
+        <div class="toolbar-row">
+          <span class="seg-label">Groq API Key (選填)</span>
+          <input type="password" id="groq-key-input" class="filter-input" style="width:200px;" placeholder="gsk_... (留空使用本地規則報告)" value="${savedGroq}" />
+          <button class="pill-btn primary" id="btn-gen-ai-report">🚀 生成深度研判</button>
+          <button class="pill-btn" id="btn-copy-ai-md">📋 複製報告</button>
+          <button class="pill-btn" id="btn-dl-ai-md">⬇ 下載 .md</button>
         </div>
+        <div id="ai-report-body" style="white-space:pre-wrap;font-size:14px;line-height:1.85;background:var(--card-bg-alt);padding:16px;border-radius:14px;border:1px solid var(--card-border);"></div>
       </div>
     `;
+    let curMd = buildLocalMd();
+    $("ai-report-body").textContent = curMd;
+
+    $("btn-gen-ai-report").onclick = async () => {
+      const gk = $("groq-key-input").value.trim();
+      localStorage.setItem("radar_groq_key", gk);
+      if (!gk) {
+        curMd = buildLocalMd();
+        $("ai-report-body").textContent = curMd;
+        return;
+      }
+      $("ai-report-body").textContent = "正在連線 Groq AI (llama-3.3-70b-versatile) 生成專業深度研判中...";
+      try {
+        const prompt = `請用繁體中文針對台股 ${d.symbol} ${d.name} 撰寫專業客觀的投資研究摘要（包含技術結構、法人籌碼、基本估值與風險控管，約300字）。真實數據如下：\n${buildLocalMd()}`;
+        const resp = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": `Bearer ${gk}` },
+          body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: [{ role: "user", content: prompt }], temperature: 0.3 })
+        });
+        const js = await resp.json();
+        curMd = js.choices?.[0]?.message?.content || ("Groq API 回應失敗：" + JSON.stringify(js));
+      } catch (err) {
+        curMd = "Groq API 連線失敗：" + err.message + "\n\n" + buildLocalMd();
+      }
+      $("ai-report-body").textContent = curMd;
+    };
+    $("btn-copy-ai-md").onclick = () => { navigator.clipboard?.writeText(curMd); alert("✅ 已複製研判報告到剪貼簿！"); };
+    $("btn-dl-ai-md").onclick = () => downloadText(`${d.symbol}_AI_Report.md`, curMd, "text/markdown;charset=utf-8;");
   }
 
   // 11. 新聞情緒
@@ -8221,7 +8762,8 @@ window.LiveTaiwanStock = (() => {
           <button class="pill-btn" id="sc-csv-btn">匯出 CSV</button>
         </div>
         <div style="overflow-x:auto;">
-          <table class="data-table">
+          <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
+        <table class="data-table">
             <thead>
               <tr><th>代號</th><th>名稱</th><th>市場</th><th>收盤</th><th>漲跌%</th><th>成交值(億)</th><th>殖利率%</th><th>本益比</th><th>淨值比</th><th>營收年增%</th><th>法人連買(日)</th><th>技術評分</th><th>KD</th><th>操作</th></tr>
             </thead>
@@ -8339,7 +8881,8 @@ window.LiveTaiwanStock = (() => {
           <button class="pill-btn primary" id="al-add-btn">新增持倉</button>
         </div>
         <div style="overflow-x:auto;">
-          <table class="data-table">
+          <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
+        <table class="data-table">
             <thead><tr><th>代號名稱</th><th>現價</th><th>成本</th><th>張數</th><th>未實現損益</th><th>報酬率</th><th>停損價</th><th>目標價</th><th>狀態警示</th><th>操作</th></tr></thead>
             <tbody id="al-tbody"><tr><td colspan="10" style="text-align:center;">正在計算即時持倉損益...</td></tr></tbody>
           </table>
@@ -8429,6 +8972,8 @@ window.LiveTaiwanStock = (() => {
       const rsi = StockEngine.rsi(closes, 14);
 
       let trades = [], equity = 100, peak = 100, maxDD = 0, inPos = false, entry = 0, entryDate = "";
+      const eqSeries = [], bhSeries = [], dtSeries = [];
+      const basePrice = closes[20] || closes[0];
       for (let i = 20; i < prices.length; i++) {
         let buySig = false, sellSig = false;
         if (strat === "ma") {
@@ -8445,6 +8990,10 @@ window.LiveTaiwanStock = (() => {
           sellSig = rsi[i] > 68;
         }
 
+        const curEq = inPos ? equity * (closes[i] / entry) : equity;
+        eqSeries.push(+curEq.toFixed(2));
+        bhSeries.push(+((closes[i] / basePrice) * 100).toFixed(2));
+        dtSeries.push(prices[i].date);
         if (!inPos && buySig) {
           inPos = true; entry = closes[i]; entryDate = prices[i].date;
         } else if (inPos && (sellSig || i === prices.length - 1)) {
@@ -8466,6 +9015,7 @@ window.LiveTaiwanStock = (() => {
           <div class="kpi-card"><div class="kpi-label">交易次數 / 勝率</div><div class="kpi-val c-info">${trades.length} 次 / ${winRate}%</div></div>
           <div class="kpi-card"><div class="kpi-label">最大回落 (MDD)</div><div class="kpi-val c-down">${maxDD.toFixed(2)}%</div></div>
         </div>
+        <div class="card" style="background:var(--card-bg-alt);margin-bottom:10px;"><canvas id="cv-bt-equity"></canvas></div>
         <table class="data-table">
           <thead><tr><th>進場日期</th><th>進場價</th><th>出場日期</th><th>出場價</th><th>單筆報酬</th></tr></thead>
           <tbody>
@@ -8478,6 +9028,7 @@ window.LiveTaiwanStock = (() => {
           </tbody>
         </table>
       `;
+      StockCharts.drawEquityCurve($("cv-bt-equity"), eqSeries, bhSeries, dtSeries, 190);
     };
     $("bt-run").onclick = exec;
     exec();
