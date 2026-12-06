@@ -2239,6 +2239,7 @@ canvas {
           <button class="modal-close" id="ai-fs-close" style="font-size:20px;">✕</button>
         </div>
       </div>
+      <div id="ai-fs-toolbar" style="margin-bottom:8px;"></div>
       <div class="canvas-wrap" style="flex:1;min-height:0;"><canvas id="cv-fs-canvas"></canvas></div>
     </div>
   </div>
@@ -7616,20 +7617,102 @@ window.LiveTaiwanStock = (() => {
     const d = state.data, a = state.analysis;
 
     setTimeout(() => {
-      if (id === "cv-main-kline") {
-        StockCharts.drawMainKline(cv, d.prices, a, { count: 120, showLevels: true, showLongMA: true, height: h });
+      const tb = $("ai-fs-toolbar");
+      tb.innerHTML = "";
+      if (id === "cv-main-kline" || id === "cv-wb-kline") {
+        const isWb = (id === "cv-wb-kline");
+        const drawFsKline = () => {
+          const aggP = StockEngine.aggregatePeriod(d.prices, isWb ? state.klinePeriod : "day");
+          const aggA = StockEngine.analyzeStock({ ...d, prices: aggP });
+          const pat = StockEngine.detectPatterns(aggP);
+          if (!state.drawings[state.symbol]) {
+            state.drawings[state.symbol] = JSON.parse(localStorage.getItem(`draw_${state.symbol}`) || "[]");
+          }
+          const availH = Math.max(380, window.innerHeight * 0.84 - tb.offsetHeight - 40);
+          StockCharts.drawMainKline(cv, aggP, aggA, {
+            height: availH,
+            count: isWb ? state.klineCount : 120,
+            showLevels: !isWb,
+            showMA: isWb ? state.klineMA : true,
+            showBB: isWb ? state.klineBB : true,
+            showPatterns: isWb ? state.klinePatterns : false,
+            showLongMA: isWb ? state.klineLongMA : true,
+            revenues: d.revenues,
+            perHistory: d.per_history,
+            patterns: pat.events,
+            subIndicator: isWb ? state.klineSub : null,
+            drawings: state.drawings[state.symbol],
+          });
+        };
+
+        const renderFsToolbar = () => {
+          tb.innerHTML = `
+            <div class="toolbar-row" style="margin-bottom:6px;">
+              <div class="seg-group">
+                <span class="seg-label">週期</span>
+                <button class="seg-btn ${state.klinePeriod === "day" ? "active" : ""}" data-fskp="day">日K</button>
+                <button class="seg-btn ${state.klinePeriod === "week" ? "active" : ""}" data-fskp="week">週K</button>
+                <button class="seg-btn ${state.klinePeriod === "month" ? "active" : ""}" data-fskp="month">月K</button>
+              </div>
+              <div class="seg-group">
+                <span class="seg-label">範圍</span>
+                <select class="filter-select" id="fs-range-sel">
+                  <option value="60" ${state.klineCount === 60 ? "selected" : ""}>60 根</option>
+                  <option value="120" ${state.klineCount === 120 ? "selected" : ""}>120 根</option>
+                  <option value="250" ${state.klineCount === 250 ? "selected" : ""}>250 根</option>
+                </select>
+              </div>
+              <div class="seg-group">
+                <span class="seg-label">疊圖</span>
+                <button class="seg-btn ${state.klineMA ? "active" : ""}" id="fs-tog-ma">均線</button>
+                <button class="seg-btn ${state.klineBB ? "active" : ""}" id="fs-tog-bb">布林通道</button>
+                <button class="seg-btn ${state.klinePatterns ? "active" : ""}" id="fs-tog-pat">型態辨識</button>
+                <button class="seg-btn ${state.klineLongMA ? "active" : ""}" id="fs-tog-longma">半年/年線</button>
+              </div>
+              <div class="seg-group">
+                <span class="seg-label">副圖</span>
+                ${["ATR", "OBV", "DMI", "MACD", "BIAS", "REV", "PER"].map(sub => {
+                  const nm = { BIAS: "乖離率", REV: "月營收", PER: "本益比" }[sub] || sub;
+                  return `<button class="seg-btn ${state.klineSub === sub ? "active" : ""}" data-fsksub="${sub}">${nm}</button>`;
+                }).join("")}
+              </div>
+              <div class="seg-group">
+                <span class="seg-label">畫線</span>
+                <button class="seg-btn ${state.drawTool === "trend" ? "active" : ""}" data-fsdtool="trend">╱ 趨勢線</button>
+                <button class="seg-btn ${state.drawTool === "hline" ? "active" : ""}" data-fsdtool="hline">― 水平線</button>
+                <button class="seg-btn ${state.drawTool === "fib" ? "active" : ""}" data-fsdtool="fib">≡ 斐波那契</button>
+                <button class="seg-btn" id="fs-undo">↶ 復原</button>
+                <button class="seg-btn" id="fs-clear">🗑 清除</button>
+              </div>
+            </div>
+          `;
+          tb.querySelectorAll("[data-fskp]").forEach(b => b.onclick = () => { state.klinePeriod = b.dataset.fskp; renderFsToolbar(); drawFsKline(); });
+          tb.querySelectorAll("[data-fsksub]").forEach(b => b.onclick = () => { state.klineSub = b.dataset.fsksub; renderFsToolbar(); drawFsKline(); });
+          $("fs-range-sel").onchange = e => { state.klineCount = parseInt(e.target.value, 10); drawFsKline(); };
+          $("fs-tog-ma").onclick = () => { state.klineMA = !state.klineMA; renderFsToolbar(); drawFsKline(); };
+          $("fs-tog-bb").onclick = () => { state.klineBB = !state.klineBB; renderFsToolbar(); drawFsKline(); };
+          $("fs-tog-pat").onclick = () => { state.klinePatterns = !state.klinePatterns; renderFsToolbar(); drawFsKline(); };
+          $("fs-tog-longma").onclick = () => { state.klineLongMA = !state.klineLongMA; renderFsToolbar(); drawFsKline(); };
+          tb.querySelectorAll("[data-fsdtool]").forEach(b => b.onclick = () => {
+            state.drawTool = state.drawTool === b.dataset.fsdtool ? null : b.dataset.fsdtool;
+            renderFsToolbar();
+          });
+          $("fs-undo").onclick = () => {
+            state.drawings[state.symbol].pop();
+            localStorage.setItem(`draw_${state.symbol}`, JSON.stringify(state.drawings[state.symbol]));
+            drawFsKline();
+          };
+          $("fs-clear").onclick = () => {
+            state.drawings[state.symbol] = [];
+            localStorage.setItem(`draw_${state.symbol}`, "[]");
+            drawFsKline();
+          };
+        };
+
+        if (isWb) renderFsToolbar();
+        drawFsKline();
         attachKlineTooltip(cv);
-      } else if (id === "cv-wb-kline") {
-        const aggP = StockEngine.aggregatePeriod(d.prices, state.klinePeriod);
-        const aggA = StockEngine.analyzeStock({ ...d, prices: aggP });
-        const pat = StockEngine.detectPatterns(aggP);
-        StockCharts.drawMainKline(cv, aggP, aggA, {
-          height: h, count: state.klineCount, showMA: state.klineMA, showBB: state.klineBB,
-          showPatterns: state.klinePatterns, showLongMA: state.klineLongMA,
-          revenues: d.revenues, perHistory: d.per_history, patterns: pat.events,
-          subIndicator: state.klineSub, drawings: state.drawings[state.symbol]
-        });
-        attachKlineTooltip(cv);
+        if (isWb) attachDrawingHandler(cv, drawFsKline);
       } else if (id === "cv-star-net" && state.industryData) {
         StockCharts.drawIndustryStar(cv, state.industryData, state.industryPeriod, h);
       } else if (id === "cv-ind-rrg" && state.industryData) {
@@ -7663,7 +7746,7 @@ window.LiveTaiwanStock = (() => {
       }
     }, 30);
 
-    $("ai-fs-close").onclick = () => modal.classList.add("hidden");
+    $("ai-fs-close").onclick = () => { modal.classList.add("hidden"); renderTab(); };
     $("ai-fs-dl-btn").onclick = () => window.__dlCanvas("cv-fs-canvas", title + "_全螢幕");
   };
 
