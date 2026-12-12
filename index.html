@@ -6092,8 +6092,63 @@ window.StockEngine = (() => {
       vpQuadrant, macdResonance, weekObvUp, antiDullWarn
     };
 
+
+    // === 20261212 籌碼與技術進階指標 ===
+    // (a) 自營商自行 vs 避險
+    const dealerSelf5 = inst.slice(-5).reduce((s, r) => s + (r.dealer_self || 0), 0);
+    const dealerHedge5 = inst.slice(-5).reduce((s, r) => s + (r.dealer_hedge || 0), 0);
+    const dealerHedgeSignal = dealerHedge5 > 50 && dealerHedge5 > dealerSelf5
+      ? `權證避險助漲 (+${dealerHedge5.toLocaleString()}張)`
+      : dealerHedge5 < -50 ? `避險調節 (${dealerHedge5.toLocaleString()}張)` : "避險買盤中性";
+
+    // (b) 三大法人累計庫存位階 (自己跟自己比)
+    let cumAcc = 0;
+    const cumSeries = inst.map(r => (cumAcc += r.total));
+    const cumMin = cumSeries.length ? Math.min(...cumSeries) : 0;
+    const cumMax = cumSeries.length ? Math.max(...cumSeries) : 0;
+    const cumNow = cumSeries.length ? cumSeries[cumSeries.length - 1] : 0;
+    const cumPercentile = cumMax > cumMin ? Math.round(((cumNow - cumMin) / (cumMax - cumMin)) * 100) : 50;
+
+    // (c) 融資融券快閃警訊 & 軋空門檻 (券資比 = 融券 / 融資 * 100%)
+    let marginRatio = 0, shortVal = 0, marginVal = 0, flashWarn = false, shortSqueeze = false;
+    if (marginArr.length >= 4) {
+      const mNowObj = marginArr[marginArr.length - 1];
+      const mPrev3Obj = marginArr[Math.max(0, marginArr.length - 4)];
+      marginVal = mNowObj.margin_balance || 0;
+      shortVal = mNowObj.short_balance || 0;
+      marginRatio = marginVal > 0 ? +((shortVal / marginVal) * 100).toFixed(2) : 0;
+      const mDiff = marginVal - (mPrev3Obj.margin_balance || marginVal);
+      const sDiff = shortVal - (mPrev3Obj.short_balance || shortVal);
+      const sPct = mPrev3Obj.short_balance > 0 ? (sDiff / mPrev3Obj.short_balance) * 100 : 0;
+      const p3Chg = closes[n - 1] - closes[Math.max(0, n - 4)];
+      flashWarn = (mDiff > 0 && sDiff < 0 && p3Chg <= closes[n - 1] * 0.005);
+      shortSqueeze = (marginRatio > 10) && (shortVal > 5000 || sDiff >= 1000 || sPct >= 3);
+    }
+
+    // (d) 借券 (SBL) 趨勢
+    const sblArr = data.sbl || [];
+    const sbl5 = sblArr.slice(-5).reduce((s, r) => s + r.volume, 0);
+    const sblPrev5 = sblArr.slice(-10, -5).reduce((s, r) => s + r.volume, 0);
+    const sblStatus = !sblArr.length ? "無借券明細" : (sbl5 < sblPrev5 * 0.75 ? "借券量縮回補 (偏多)" : sbl5 > sblPrev5 * 1.3 ? "借券放空升溫 (留意)" : "借券量能平穩");
+
+    // (e) 布林通道下緣三條件波段檢核
+    const bbLower = bb.lower[n - 1] || last.close;
+    const nearBbLower = last.close <= bbLower * 1.03;
+    const cond1Smile = (ma5[n - 1] >= ma10[n - 1] || Math.abs(ma5[n - 1] - ma20[n - 1]) / ma20[n - 1] < 0.02);
+    const cond2ChipClean = inst5 >= -500 && !flashWarn;
+    const bbWaveCheck = nearBbLower
+      ? (cond1Smile && cond2ChipClean ? "符合下軌支撐+籌碼止穩" : "觸下軌待均線/籌碼共振")
+      : (last.close >= (bb.upper[n - 1] || last.close) * 0.99 ? "觸及布林上軌 (留意獲利)" : "位於布林通道中軌區");
+
+    const chipSignals = {
+      dealerSelf5, dealerHedge5, dealerHedgeSignal,
+      cumPercentile, cumNow,
+      marginRatio, shortVal, marginVal, flashWarn, shortSqueeze,
+      sbl5, sblStatus, bbWaveCheck
+    };
+
     return {
-      ma120, ma240, dmiObj, macdObj, lectureRules,
+      ma120, ma240, dmiObj, macdObj, lectureRules, chipSignals,
       backtestHitRate,
       retailSentiment,
       completeness: data.completeness || 100,
@@ -6451,11 +6506,24 @@ window.StockCharts = (() => {
         label = `20日乖離率 (%)`;
       }
 
-      const maxV = Math.max(...vals, 1);
-      const minV = Math.min(...vals, 0);
-      const vToY = v => subTop + subH - ((v - minV) / Math.max(0.001, maxV - minV)) * (subH - 12);
-      const pts = vals.map((v, i) => ({ x: idxToX(i), y: vToY(v) }));
-      drawLine(ctx, pts, "#f59e0b", 1.5);
+      if (options.subIndicator === "DMI") {
+        const dmiObj = StockEngine.dmi(prices);
+        const adxS = slice.map((_, i) => dmiObj.adx[offset + i]);
+        const pdiS = slice.map((_, i) => dmiObj.pdi[offset + i]);
+        const mdiS = slice.map((_, i) => dmiObj.mdi[offset + i]);
+        const allD = [...adxS, ...pdiS, ...mdiS];
+        const mxD = Math.max(...allD, 50), mnD = Math.min(...allD, 0);
+        const dToY = v => subTop + subH - ((v - mnD) / Math.max(1, mxD - mnD)) * (subH - 14);
+        drawLine(ctx, pdiS.map((v, i) => ({ x: idxToX(i), y: dToY(v) })), "#fb7185", 1.4);
+        drawLine(ctx, mdiS.map((v, i) => ({ x: idxToX(i), y: dToY(v) })), "#4ade80", 1.4);
+        drawLine(ctx, adxS.map((v, i) => ({ x: idxToX(i), y: dToY(v) })), "#facc15", 1.8);
+      } else {
+        const maxV = Math.max(...vals, 1);
+        const minV = Math.min(...vals, 0);
+        const vToY = v => subTop + subH - ((v - minV) / Math.max(0.001, maxV - minV)) * (subH - 12);
+        const pts = vals.map((v, i) => ({ x: idxToX(i), y: vToY(v) }));
+        drawLine(ctx, pts, "#f59e0b", 1.5);
+      }
 
       ctx.fillStyle = c.sub;
       ctx.font = "12px sans-serif";
@@ -6737,7 +6805,16 @@ window.StockCharts = (() => {
       linePts.push({ x: gx, y: zeroY - (r.total / maxAbs) * (plotH / 2) });
     });
 
-    drawLine(ctx, linePts, "#f59e0b", 1.6);
+    drawLine(ctx, linePts, "#f59e0b", 1.5);
+    // 疊加黃色累計庫存趨勢線 (正規化顯示高低位階)
+    let cum = 0;
+    const cumArr = sub.map(r => (cum += r.total));
+    const cMax = Math.max(...cumArr, 1), cMin = Math.min(...cumArr, -1);
+    const cumPts = cumArr.map((v, i) => ({
+      x: padL + i * groupW + groupW / 2,
+      y: padT + 8 + ((cMax - v) / Math.max(1, cMax - cMin)) * (plotH - 16),
+    }));
+    drawLine(ctx, cumPts, "#facc15", 2.0, [4, 2]);
 
     ctx.textAlign = "center";
     ctx.fillStyle = c.muted;
@@ -7477,7 +7554,7 @@ window.LiveTaiwanStock = (() => {
     const startPer = daysAgo(400);
     const startDiv = daysAgo(3650);
 
-    const [pRes, iRes, mRes, rRes, perRes, divRes, shRes] = await Promise.allSettled([
+    const [pRes, iRes, mRes, rRes, perRes, divRes, shRes, sblRes] = await Promise.allSettled([
       fetchFinMind("TaiwanStockPrice", symbol, startPrice, token),
       fetchFinMind("TaiwanStockInstitutionalInvestorsBuySell", symbol, startInst, token),
       fetchFinMind("TaiwanStockMarginPurchaseShortSale", symbol, startInst, token),
@@ -7485,6 +7562,7 @@ window.LiveTaiwanStock = (() => {
       fetchFinMind("TaiwanStockPER", symbol, startPer, token),
       fetchFinMind("TaiwanStockDividend", symbol, startDiv, token),
       fetchFinMind("TaiwanStockShareholding", symbol, startPrice, token),
+      fetchFinMind("TaiwanStockSecuritiesLending", symbol, startInst, token),
     ]);
 
     let prices = [];
@@ -7515,9 +7593,11 @@ window.LiveTaiwanStock = (() => {
         if (!byDate[d]) byDate[d] = { date: d, foreign: 0, trust: 0, dealer: 0, total: 0 };
         const net = Math.round((Number(r.buy || 0) - Number(r.sell || 0)) / 1000);
         const nm = r.name || "";
+        if (!("dealer_self" in byDate[d])) { byDate[d].dealer_self = 0; byDate[d].dealer_hedge = 0; }
         if (nm.includes("Foreign")) byDate[d].foreign += net;
         else if (nm.includes("Investment_Trust")) byDate[d].trust += net;
-        else if (nm.includes("Dealer")) byDate[d].dealer += net;
+        else if (nm === "Dealer_Hedging") { byDate[d].dealer_hedge += net; byDate[d].dealer += net; }
+        else if (nm.includes("Dealer")) { byDate[d].dealer_self += net; byDate[d].dealer += net; }
         byDate[d].total = byDate[d].foreign + byDate[d].trust + byDate[d].dealer;
       }
       institutional = Object.keys(byDate).sort().slice(-88).map(k => byDate[k]);
@@ -7620,6 +7700,25 @@ window.LiveTaiwanStock = (() => {
     }
 
     const _revErr = rRes.status === "rejected" ? (rRes.reason?.message || "連線失敗") : (revenues.length ? "" : "無回傳資料");
+
+    // 外資借券 (SBL)
+    let sbl = [];
+    if (sblRes && sblRes.status === "fulfilled" && sblRes.value.length > 0) {
+      const bySbl = {};
+      sblRes.value.forEach(r => {
+        const dt = r.date;
+        if (!bySbl[dt]) bySbl[dt] = { date: dt, volume: 0, fee_rate: 0, cnt: 0 };
+        bySbl[dt].volume += Number(r.volume || 0);
+        bySbl[dt].fee_rate += Number(r.fee_rate || 0);
+        bySbl[dt].cnt += 1;
+      });
+      sbl = Object.keys(bySbl).sort().slice(-30).map(k => ({
+        date: k,
+        volume: Math.round(bySbl[k].volume),
+        fee_rate: +(bySbl[k].fee_rate / Math.max(1, bySbl[k].cnt)).toFixed(2),
+      }));
+    }
+
     const lastRev = revenues[revenues.length - 1] || { yoy: 0, mom: 0 };
     const data = {
       symbol,
@@ -7634,6 +7733,7 @@ window.LiveTaiwanStock = (() => {
       prices,
       institutional,
       margin,
+      sbl,
       revenues,
       dividends,
       per_history,
@@ -7983,7 +8083,7 @@ window.LiveTaiwanStock = (() => {
     const defMacro = {
       scorePeriod: "2026/10",
       score: 40,
-      scoreNote: "維持紅燈，變動項為製造業營業氣候測驗點",
+      scoreNote: "紅燈40分；立法院研議擴編國安基金5,000億規模上限",
       nextTaiwanDate: "每月 27～28 日 16:00（下期 12/28 公布）",
       leadPeriod: "2026/10",
       leadVal: 104.64,
@@ -7993,7 +8093,7 @@ window.LiveTaiwanStock = (() => {
       nfpVal: "-6,000 人（預期 +9.2 萬）",
       cpiPeriod: "2026/10",
       cpiVal: "3.6%",
-      fedRate: "維持高檔觀望軟著陸",
+      fedRate: "3.75%～4.00% (12月升息一碼，預估2027 Q1按兵不動)",
       nextUsDate: "非農：每月第一個週五 ｜ CPI：每月 10～14 日"
     };
     const m = Object.assign({}, defMacro, JSON.parse(localStorage.getItem("radar_macro_v1") || "{}"));
@@ -8095,6 +8195,7 @@ window.LiveTaiwanStock = (() => {
           ${cardHead("M3", "美國非農就業 · Fed 利率 · CPI 通膨", `非農 ${m.nfpPeriod} / CPI ${m.cpiPeriod}`, "")}
           <div class="kv-list" style="margin:6px 0 10px;">
             <div class="kv-row"><span class="kv-k">最新非農就業</span><span class="kv-v c-info">${m.nfpVal}</span></div>
+            <div class="kv-row"><span class="kv-k">Fed 基準利率</span><span class="kv-v c-warn">${m.fedRate}</span></div>
             <div class="kv-row"><span class="kv-k">最新 CPI 年增率</span><span class="kv-v c-warn">${m.cpiVal} (Fed 目標 2%~2.5%)</span></div>
             <div class="kv-row"><span class="kv-k">📅 更新時間</span><span class="kv-v" style="color:var(--warn);">${m.nextUsDate}</span></div>
           </div>
@@ -8235,7 +8336,7 @@ window.LiveTaiwanStock = (() => {
             </table>
           </div>
           <div class="card-foot">
-            累積買賣超：<b class="${a.inst20 >= 0 ? "c-up" : "c-down"}">${a.inst20 >= 0 ? "多頭" : "空頭"}</b> (20日 ${a.inst20.toLocaleString()} 張) · 近5日：${a.inst5.toLocaleString()} 張
+            累計庫存位階：<b class="c-warn">${a.chipSignals.cumPercentile}%</b> · 20日：${a.inst20.toLocaleString()} 張 · 自營避險：<b>${a.chipSignals.dealerHedgeSignal}</b>
           </div>
         </div>
 
@@ -8268,7 +8369,8 @@ window.LiveTaiwanStock = (() => {
           </div>
           <div class="kv-list">
             <div class="kv-row"><span class="kv-k">量價四象限</span><span class="kv-v c-info">${a.lectureRules.vpQuadrant}</span></div>
-            <div class="kv-row"><span class="kv-k">週OBV / 防鈍化</span><span class="kv-v">${a.lectureRules.weekObvUp ? "週OBV連2週↑" : "週OBV整理"} · ${a.lectureRules.antiDullWarn}</span></div>
+            <div class="kv-row"><span class="kv-k">資券快閃 / 軋空</span><span class="kv-v ${a.chipSignals.flashWarn ? "c-down" : a.chipSignals.shortSqueeze ? "c-up" : ""}">${a.chipSignals.flashWarn ? "⚠ 快閃警訊" : a.chipSignals.shortSqueeze ? "🔥 軋空潛力" : "資券正常"} (券資比 ${a.chipSignals.marginRatio}%)</span></div>
+            <div class="kv-row"><span class="kv-k">布林 / 借券(SBL)</span><span class="kv-v">${a.chipSignals.bbWaveCheck} · ${a.chipSignals.sblStatus}</span></div>
           </div>
         </div>
       </div>
@@ -8969,6 +9071,15 @@ window.LiveTaiwanStock = (() => {
           </div>
         </div>
       </div>
+      <div class="card" style="margin-bottom:10px;">
+        ${cardHead("32A", "五大籌碼深度拆解 (自營避險 · 外資借券 SBL · 資券訊號)", `${d.symbol} ${d.name}`, "")}
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;">
+          <div class="kv-list"><div class="kv-row"><span class="kv-k">自營商自行 (5日)</span><span class="kv-v">${state.analysis.chipSignals.dealerSelf5.toLocaleString()} 張</span></div></div>
+          <div class="kv-list"><div class="kv-row"><span class="kv-k">自營商避險 (5日)</span><span class="kv-v c-warn">${state.analysis.chipSignals.dealerHedgeSignal}</span></div></div>
+          <div class="kv-list"><div class="kv-row"><span class="kv-k">外資借券 SBL (5日)</span><span class="kv-v c-info">${state.analysis.chipSignals.sbl5.toLocaleString()} 張 (${state.analysis.chipSignals.sblStatus})</span></div></div>
+          <div class="kv-list"><div class="kv-row"><span class="kv-k">券資比 / 快閃軋空</span><span class="kv-v">${state.analysis.chipSignals.marginRatio}% · ${state.analysis.chipSignals.flashWarn ? "⚠快閃" : state.analysis.chipSignals.shortSqueeze ? "🔥軋空" : "正常"}</span></div></div>
+        </div>
+      </div>
       <div class="card">
         ${cardHead("32", "融資融券與資券變化", "近 15 日明細", "")}
         <table class="data-table">
@@ -9117,6 +9228,7 @@ window.LiveTaiwanStock = (() => {
           <select id="ps-pool" class="filter-select">
             <option value="core" selected>自選股 + 熱門/同業精選 (約25檔)</option>
             <option value="industry">目前股票所屬全產業同業</option>
+            <option value="theme2027">⚡ 2027~2028 核心族群 (重電四雄 + 散熱 + 資安)</option>
             <option value="hot40">台股熱門權值與題材 40 檔</option>
           </select>
           <span class="seg-label">AI 成功率 ≥</span>
@@ -9162,6 +9274,8 @@ window.LiveTaiwanStock = (() => {
       let poolIds = [];
       if (poolType === "industry") {
         poolIds = [state.symbol, ...LiveTaiwanStock.getIndustryPeers(state.symbol, 24).peers.map(p => p.stock_id)];
+      } else if (poolType === "theme2027") {
+        poolIds = ["1513","1503","1514","1519","3017","3324","3653","2468","2471","3029","6231","6214","2330","1815","6274","3661"];
       } else if (poolType === "hot40") {
         poolIds = hotList;
       } else {
